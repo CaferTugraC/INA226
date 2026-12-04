@@ -95,6 +95,63 @@ static INA226_Status_t INA226_Write_Reg(const ina226_config_t *cfg, uint8_t reg_
 }
 
 /**
+ * @brief 
+ * 
+ * @param sensor 
+ * @param option 
+ * @param pos 
+ * @return INA226_Status_t 
+ */
+static INA226_Status_t ina226_handle_update_config_shadow_reg(ina226_handle_t *sensor, INA226_Config_Option_t option, uint16_t pos) {
+
+    uint16_t temp = sensor->configuration_shadow_reg;
+    if (temp >> 12 != 0x4U) {
+        return INA226_ERR_INVALID_STATE;
+    }
+
+    temp &= (uint16_t)(~(0x07U << pos));
+    temp |= (uint16_t)((option & 0x07U) << pos);
+
+    sensor->configuration_shadow_reg = temp;
+
+    return INA226_OK;
+}
+
+/* 
+
+    !THIS MULTI COMMETN BRACKET WILL DELETE WHEN THIS HELPER IS USED
+
+static INA226_Status_t ina226_handle_write_config_shadow_reg(ina226_handle_t *sensor, uint16_t reg_val) {
+
+    if (sensor->configuration_shadow_reg >> 12 != 0x4U) {
+        return INA226_ERR_INVALID_STATE;
+    }
+
+    sensor->configuration_shadow_reg = reg_val;
+
+    return INA226_OK;
+}
+*/
+
+/**
+ * @brief 
+ * 
+ * @param sensor 
+ * @param reg_val 
+ * @return INA226_Status_t 
+ */
+static INA226_Status_t ina226_handle_read_config_shadow_reg(ina226_handle_t *sensor, uint16_t *reg_val) {
+
+    if (sensor->configuration_shadow_reg >> 12 != 0x4U) {
+        return INA226_ERR_INVALID_STATE;
+    }
+
+    *reg_val = sensor->configuration_shadow_reg;
+
+    return INA226_OK;
+}
+
+/**
  * @brief Helper function to perform read-modify-write on the configuration register.
  * 
  * @param cfg    Pointer to INA226 device configuration.
@@ -106,16 +163,17 @@ static INA226_Status_t INA226_Write_Reg(const ina226_config_t *cfg, uint8_t reg_
  *         - 1 : INA226_ERR_I2C; Error during I2C read or write.
  *         - 2 : INA226_ERR_INVALID_PARAM; cfg or required I2C callback is NULL.
  */
-static INA226_Status_t set_config_option(const ina226_config_t *cfg, INA226_Config_Option_t option, uint16_t mask, uint8_t pos) {
+static INA226_Status_t set_config_option(ina226_handle_t *sensor, INA226_Config_Option_t option, uint16_t mask, uint8_t pos) {
 
-    if (cfg == NULL || cfg->i2c_write == NULL) {
+    if (sensor == NULL || sensor->cfg == NULL) {
         return INA226_ERR_INVALID_PARAM;
     }
 
     uint16_t reg_value = 0U;
 
-    // Read the register value of destination device.
-    INA226_Status_t op_status = INA226_Read_Reg(cfg, INA226_CONFIG_REG, &reg_value);
+    // Read the shadow register value.
+    INA226_Status_t op_status;
+    op_status = ina226_handle_read_config_shadow_reg(sensor, &reg_value);
 
     // check the I2C operation result.
     if (op_status != INA226_OK) {
@@ -127,8 +185,12 @@ static INA226_Status_t set_config_option(const ina226_config_t *cfg, INA226_Conf
     reg_value &= (uint16_t)(~mask);
     reg_value |= (uint16_t)((uint16_t)option << pos);
 
-    // Write the interested register of destination device.
-    return INA226_Write_Reg(cfg, INA226_CONFIG_REG, reg_value);
+    op_status = INA226_Write_Reg(sensor->cfg, INA226_CONFIG_REG, reg_value);
+    if (op_status != INA226_OK) {
+        return INA226_ERR_I2C;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, option, pos);
 }
 
 /* ========================================================================= */
@@ -149,11 +211,109 @@ INA226_Status_t INA226_Reset(ina226_handle_t *sensor) {
     }
 
     sensor->current_lsb_q16_16_uA = 0;
+    sensor->configuration_shadow_reg = INA226_CONFIG_DEFAULT_VAL;
 
-    return INA226_OK; 
+    return INA226_OK;
 }
 
-INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(const ina226_handle_t *sensor, INA226_Conv_Time_t conv_time) {
+INA226_Status_t INA226_Power_Down(ina226_handle_t *sensor) {
+
+    if (sensor == NULL || sensor->cfg == NULL) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    INA226_Status_t status;
+    uint16_t reg_val;
+
+    status = ina226_handle_read_config_shadow_reg(sensor, &reg_val);
+    if (status != INA226_OK) {
+        return status;
+    }
+
+    reg_val &= (uint16_t)(~INA226_CONFIG_MODE_MASK);
+    reg_val |= ((uint16_t)INA226_SHUT_DOWN << INA226_CONFIG_MODE_POS);
+
+    status = INA226_Write_Reg(sensor->cfg, INA226_CONFIG_REG, reg_val);
+    if (status != INA226_OK) {
+        return INA226_ERR_I2C;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, INA226_SHUT_DOWN, INA226_CONFIG_MODE_POS);
+}
+
+INA226_Status_t INA226_Apply_Configuration(ina226_handle_t *sensor) {
+
+    if (sensor == NULL || sensor->cfg == NULL) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    INA226_Status_t status;
+    uint16_t reg_val;
+
+    status = ina226_handle_read_config_shadow_reg(sensor, &reg_val);
+    if (status != INA226_OK) {
+        return status;
+    }
+
+    status = INA226_Write_Reg(sensor->cfg, INA226_CONFIG_REG, reg_val);
+    if (status != INA226_OK) {
+        return INA226_ERR_I2C;
+    }
+
+    return INA226_OK;
+}
+
+INA226_Status_t INA226_Prepare_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time) {
+
+    if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
+
+    // Validate the conv_time parameter
+    if (conv_time > INA226_CT_8244_US) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, conv_time, INA226_CONFIG_SHUNT_CT_POS);
+}
+
+INA226_Status_t INA226_Prepare_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time) {
+
+    if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
+
+    // Validate the conv_time parameter
+    if (conv_time > INA226_CT_8244_US) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, conv_time, INA226_CONFIG_BUS_CT_POS);
+}
+
+INA226_Status_t INA226_Prepare_Operating_Mode(ina226_handle_t *sensor, INA226_Mode_t mode) {
+    
+    if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
+    
+    // Validate the mode parameter.
+    if (mode > INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE) { // Continuous bus and shunt voltage is highest value mode can be.
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, mode, INA226_CONFIG_MODE_POS);
+}
+
+
+INA226_Status_t INA226_Prepare_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Time_t avg_time) {
+
+    if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
+
+    // Validate the avg_time parameter.
+    if (avg_time > INA226_AVG_1024) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, avg_time, INA226_CONFIG_AVG_POS);
+}
+
+
+INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time) {
     if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
 
     // Validate the conv_time parameter
@@ -162,10 +322,10 @@ INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(const ina226_handle_t *
     }
 
     // Set with Read Modify Write.
-    return set_config_option(sensor->cfg, conv_time, INA226_CONFIG_SHUNT_CT_MASK, INA226_CONFIG_SHUNT_CT_POS);
+    return set_config_option(sensor, conv_time, INA226_CONFIG_SHUNT_CT_MASK, INA226_CONFIG_SHUNT_CT_POS);
 }
 
-INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(const ina226_handle_t *sensor, INA226_Conv_Time_t conv_time) {
+INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time) {
     if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
 
     // Validate the conv_time parameter
@@ -174,10 +334,10 @@ INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(const ina226_handle_t *se
     }
 
     // Set with Read Modify Write.
-    return set_config_option(sensor->cfg, conv_time, INA226_CONFIG_BUS_CT_MASK, INA226_CONFIG_BUS_CT_POS);
+    return set_config_option(sensor, conv_time, INA226_CONFIG_BUS_CT_MASK, INA226_CONFIG_BUS_CT_POS);
 }
 
-INA226_Status_t INA226_Set_Operating_Mode(const ina226_handle_t *sensor, INA226_Mode_t mode) {
+INA226_Status_t INA226_Set_Operating_Mode(ina226_handle_t *sensor, INA226_Mode_t mode) {
     if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
     
     // Validate the mode parameter.
@@ -186,10 +346,10 @@ INA226_Status_t INA226_Set_Operating_Mode(const ina226_handle_t *sensor, INA226_
     }
 
     // Set with Read Modify Write.
-    return set_config_option(sensor->cfg, mode, INA226_CONFIG_MODE_MASK, INA226_CONFIG_MODE_POS);
+    return set_config_option(sensor, mode, INA226_CONFIG_MODE_MASK, INA226_CONFIG_MODE_POS);
 }
 
-INA226_Status_t INA226_Set_Averaging_Mode(const ina226_handle_t *sensor, INA226_Avg_Time_t avg_time) {
+INA226_Status_t INA226_Set_Averaging_Mode( ina226_handle_t *sensor, INA226_Avg_Time_t avg_time) {
     if (sensor == NULL || sensor->cfg == NULL) return INA226_ERR_INVALID_PARAM;
 
     // Validate the avg_time parameter.
@@ -198,7 +358,7 @@ INA226_Status_t INA226_Set_Averaging_Mode(const ina226_handle_t *sensor, INA226_
     }
     
     // Set with Read Modify Write.
-    return set_config_option(sensor->cfg, avg_time, INA226_CONFIG_AVG_MASK, INA226_CONFIG_AVG_POS);
+    return set_config_option(sensor, avg_time, INA226_CONFIG_AVG_MASK, INA226_CONFIG_AVG_POS);
 }
 
 INA226_Status_t INA226_Set_Alert_Pin_Function(const ina226_handle_t *sensor, INA226_Alert_Func_t alert_func) {
@@ -519,6 +679,36 @@ INA226_Status_t INA226_Calibrate(ina226_handle_t *sensor, uint32_t current_lsb) 
     sensor->current_lsb_q16_16_uA = actual_curr_lsb_q16_16_uA;
 
     return INA226_OK;
+}
+
+INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, INA226_Mode_t trigger_mode) {
+
+    if (sensor == NULL || sensor->cfg == NULL) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    // Validate the triggered mode option
+    if (trigger_mode > 3U || trigger_mode < 1U) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    INA226_Status_t status;
+    uint16_t reg_val;
+
+    status = ina226_handle_read_config_shadow_reg(sensor, &reg_val);
+    if (status != INA226_OK) {
+        return status;
+    }
+
+    reg_val &= (uint16_t)(~INA226_CONFIG_MODE_MASK);
+    reg_val |= (uint16_t)((uint16_t)trigger_mode << INA226_CONFIG_MODE_POS);
+
+    status = INA226_Write_Reg(sensor->cfg, INA226_CONFIG_REG, reg_val);
+    if (status != INA226_OK) {
+        return INA226_ERR_I2C;
+    }
+
+    return ina226_handle_update_config_shadow_reg(sensor, trigger_mode, INA226_CONFIG_MODE_POS);
 }
 
 INA226_Status_t INA226_Read_Current(const ina226_handle_t *sensor, int32_t *current) {
