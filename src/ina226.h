@@ -198,11 +198,36 @@ typedef struct {
                                          back-calculated from the rounded 15-bit CAL register by INA226_Calibrate().
                                          Zero indicates an uncalibrated handle. Power_LSB is derived dynamically
                                          as 25 * Current_LSB. */
+    uint16_t configuration_shadow_reg; /* holds update congiuration setting options in shadow configuration register */
 } ina226_handle_t;
 
 /* ========================================================================= */
 /*                            FUNCTION PROTOTYPES                            */
 /* ========================================================================= */
+
+/**
+ * @defgroup ina226_device_control Device Control
+ * @brief Initialize, reset, and control the power state of the INA226 device.
+ * @{
+ */
+
+/**
+ * @brief Initilize sensor handle states with default values.
+ * 
+ * @param sensor 
+ * @return INA226_Status_t 
+ */
+INA226_Status_t INA226_Init(ina226_handle_t *sensor);
+
+/**
+ * @brief Intilize sensor handle states from device current states.
+ * 
+ * @param sensor 
+ * @return INA226_Status_t 
+ *
+ * @note This funciton requires I2C bus, before use it the I2C buses are must be ready.
+ */
+INA226_Status_t INA226_Init_From_Device(ina226_handle_t *sensor);
 
 /**
  * @brief Reset the destination INA226 device to power-on default register states and clear calibration state.
@@ -220,28 +245,76 @@ typedef struct {
 INA226_Status_t INA226_Reset(ina226_handle_t *sensor);
 
 /**
- * @brief Read the Manufacturer ID from destination INA226 device.
- *
- * @param sensor     Destination INA226 device handle.
- * @param out_mfg_id Pointer to store the Manufacturer ID (expected value: 0x5449, "TI").
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error while reading the register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or out_mfg_id is NULL.
+ * @brief Set power down mode to device.
+ * 
+ * @param sensor 
+ * @return INA226_Status_t 
  */
-INA226_Status_t INA226_Read_Manufacturer_ID(const ina226_handle_t *sensor, uint16_t *out_mfg_id);
+INA226_Status_t INA226_Power_Down(ina226_handle_t *sensor);
+
+/** @} */ /* end of ina226_device_control */
 
 /**
- * @brief Read the Die ID and revision from destination INA226 device.
- *
- * @param sensor     Destination INA226 device handle.
- * @param out_die_id Pointer to store the Die ID (expected value: 0x2260).
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error while reading the register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or out_die_id is NULL.
+ * @defgroup ina226_config Configuration
+ * @brief Configure conversion times, averaging, and operating mode via staged shadow register or direct writes.
+ * @{
  */
-INA226_Status_t INA226_Read_Die_ID(const ina226_handle_t *sensor, uint16_t *out_die_id);
+
+/**
+ * @name Staged Configuration (Shadow Register)
+ * @{
+ */
+
+/**
+ * @brief 
+ * 
+ * @param sensor 
+ * @param conv_time 
+ * @return INA226_Status_t 
+ */
+INA226_Status_t INA226_Prepare_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
+
+/**
+ * @brief 
+ * 
+ * @param sensor 
+ * @param conv_time 
+ * @return INA226_Status_t 
+ */
+INA226_Status_t INA226_Prepare_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
+
+/**
+ * @brief 
+ * 
+ * @param sensor 
+ * @param mode 
+ * @return INA226_Status_t 
+ */
+INA226_Status_t INA226_Prepare_Operating_Mode(ina226_handle_t *sensor, INA226_Mode_t mode);
+
+/**
+ * @brief 
+ * 
+ * @param sensor 
+ * @param avg_time 
+ * @return INA226_Status_t 
+ */
+INA226_Status_t INA226_Prepare_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Time_t avg_time);
+
+/**
+ * @brief Writes current configuration settings to sensor from ina226_handle_t. 
+ * 
+ * @param sensor 
+ * @return INA226_Status_t 
+ */
+INA226_Status_t INA226_Apply_Configuration(ina226_handle_t *sensor);
+
+/** @} */
+
+/**
+ * @name Direct Configuration
+ * @{
+ */
 
 /**
  * @brief Set shunt voltage conversion time for destination INA226 device.
@@ -254,7 +327,7 @@ INA226_Status_t INA226_Read_Die_ID(const ina226_handle_t *sensor, uint16_t *out_
  *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
  *               or conv_time is outside valid range.
  */
-INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(const ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
+INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
 
 /**
  * @brief Set bus voltage conversion time option for destination INA226 device.
@@ -267,7 +340,7 @@ INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(const ina226_handle_t *
  *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
  *               or conv_time is outside valid range.
  */
-INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(const ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
+INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
 
 /**
  * @brief Set operating mode for destination INA226 device.
@@ -280,7 +353,7 @@ INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(const ina226_handle_t *se
  *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
  *               or mode is outside valid range.
  */
-INA226_Status_t INA226_Set_Operating_Mode(const ina226_handle_t *sensor, INA226_Mode_t mode);
+INA226_Status_t INA226_Set_Operating_Mode(ina226_handle_t *sensor, INA226_Mode_t mode);
 
 /**
  * @brief Set sample averaging mode for destination INA226 device.
@@ -293,7 +366,17 @@ INA226_Status_t INA226_Set_Operating_Mode(const ina226_handle_t *sensor, INA226_
  *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
  *               or avg_time is outside valid range.
  */
-INA226_Status_t INA226_Set_Averaging_Mode(const ina226_handle_t *sensor, INA226_Avg_Time_t avg_time);
+INA226_Status_t INA226_Set_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Time_t avg_time);
+
+/** @} */
+
+/** @} */ /* end of ina226_config */
+
+/**
+ * @defgroup ina226_calibration Calibration
+ * @brief Compute and program the INA226 calibration register for current and power scaling.
+ * @{
+ */
 
 /**
  * @brief Configure current and power measurement scaling by writing to the calibration register.
@@ -325,6 +408,95 @@ INA226_Status_t INA226_Set_Averaging_Mode(const ina226_handle_t *sensor, INA226_
  *               (i.e. CAL * r_shunt_uOhm <= 78125) and cannot fit in Q16.16 uint32_t.
  */
 INA226_Status_t INA226_Calibrate(ina226_handle_t *sensor, uint32_t current_lsb);
+
+/** @} */ /* end of ina226_calibration */
+
+/**
+ * @defgroup ina226_measurements Measurements
+ * @brief Trigger single-shot conversions and read measured current, bus/shunt voltage, and power.
+ * @{
+ */
+
+/**
+ * @brief Start measurment conversion in Triggered Mode.
+ * 
+ * @param sensor 
+ * @return INA226_Status_t 
+ *          - 0 : INA226_OK; Success.
+ *          - 1 : INA226_ERR_I2C; I2C communication error while writing the sensor.
+ *          - 2 : INA26_ERR_INVALID_STATE; when device is not any triggered mode.
+ * 
+ * @note This funciton writes ALL configuration options to device Configuration Register from ina226_handle_t.
+ *      so there is dont need any apply funciton in triggered mode before changing config options. 
+ */
+INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, INA226_Mode_t trigger_mode);
+
+/**
+ * @brief Read measured current from destination INA226 device.
+ *
+ * @note Scales the signed 16-bit Current Register using `sensor->current_lsb_q16_16_uA` with
+ *       round-to-nearest arithmetic. When the handle is uncalibrated (`current_lsb_q16_16_uA == 0`),
+ *       this function still reads the register and returns INA226_OK with `*current` set to 0,
+ *       matching hardware behavior when CAL = 0.
+ *
+ * @param sensor  Destination INA226 device handle.
+ * @param current Pointer to store the measured current in microamperes [µA].
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while reading the current register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or current is NULL.
+ */
+INA226_Status_t INA226_Read_Current(const ina226_handle_t *sensor, int32_t *current);
+
+/**
+ * @brief Read measured shunt voltage from destination INA226 device.
+ *
+ * @param sensor  Destination INA226 device handle.
+ * @param voltage Pointer to store the measured shunt voltage in microvolts [µV].
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while reading the shunt voltage register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or voltage is NULL.
+ */
+INA226_Status_t INA226_Read_Shunt_Voltage(const ina226_handle_t *sensor, int32_t *voltage);
+
+/**
+ * @brief Read measured bus voltage from destination INA226 device.
+ *
+ * @param sensor  Destination INA226 device handle.
+ * @param voltage Pointer to store the measured bus voltage in microvolts [µV].
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while reading the bus voltage register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or voltage is NULL.
+ */
+INA226_Status_t INA226_Read_Bus_Voltage(const ina226_handle_t *sensor, uint32_t *voltage);
+
+/**
+ * @brief Read measured power from destination INA226 device.
+ *
+ * @note Scales the unsigned 16-bit Power Register using `Power_LSB = 25 * Current_LSB` derived
+ *       from `sensor->current_lsb_q16_16_uA` with round-to-nearest arithmetic. When the handle is
+ *       uncalibrated (`current_lsb_q16_16_uA == 0`), this function still reads the register and
+ *       returns INA226_OK with `*power` set to 0, matching hardware behavior when CAL = 0.
+ *
+ * @param sensor Destination INA226 device handle.
+ * @param power  Pointer to store the measured power in microwatts [µW].
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while reading the power register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or power is NULL.
+ *         - 3 : INA226_ERR_MATH_OVERFLOW; Scaled power exceeds 32-bit unsigned range.
+ */
+INA226_Status_t INA226_Read_Power(const ina226_handle_t *sensor, uint32_t *power);
+
+/** @} */ /* end of ina226_measurements */
+
+/**
+ * @defgroup ina226_alert Alert Management
+ * @brief Configure alert pin functions, limits, latch mode, and read alert status flags.
+ * @{
+ */
 
 /**
  * @brief Configure alert pin function for destination INA226 device.
@@ -395,65 +567,6 @@ INA226_Status_t INA226_Set_Alert_Limit(const ina226_handle_t *sensor, int32_t li
 INA226_Status_t INA226_Get_Alert_Status(const ina226_handle_t *sensor, INA226_Alert_Status_t *alert_status);
 
 /**
- * @brief Read measured current from destination INA226 device.
- *
- * @note Scales the signed 16-bit Current Register using `sensor->current_lsb_q16_16_uA` with
- *       round-to-nearest arithmetic. When the handle is uncalibrated (`current_lsb_q16_16_uA == 0`),
- *       this function still reads the register and returns INA226_OK with `*current` set to 0,
- *       matching hardware behavior when CAL = 0.
- *
- * @param sensor  Destination INA226 device handle.
- * @param current Pointer to store the measured current in microamperes [µA].
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error while reading the current register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or current is NULL.
- */
-INA226_Status_t INA226_Read_Current(const ina226_handle_t *sensor, int32_t *current);
-
-/**
- * @brief Read measured shunt voltage from destination INA226 device.
- *
- * @param sensor  Destination INA226 device handle.
- * @param voltage Pointer to store the measured shunt voltage in microvolts [µV].
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error while reading the shunt voltage register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or voltage is NULL.
- */
-INA226_Status_t INA226_Read_Shunt_Voltage(const ina226_handle_t *sensor, int32_t *voltage);
-
-/**
- * @brief Read measured bus voltage from destination INA226 device.
- *
- * @param sensor  Destination INA226 device handle.
- * @param voltage Pointer to store the measured bus voltage in microvolts [µV].
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error while reading the bus voltage register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or voltage is NULL.
- */
-INA226_Status_t INA226_Read_Bus_Voltage(const ina226_handle_t *sensor, uint32_t *voltage);
-
-/**
- * @brief Read measured power from destination INA226 device.
- *
- * @note Scales the unsigned 16-bit Power Register using `Power_LSB = 25 * Current_LSB` derived
- *       from `sensor->current_lsb_q16_16_uA` with round-to-nearest arithmetic. When the handle is
- *       uncalibrated (`current_lsb_q16_16_uA == 0`), this function still reads the register and
- *       returns INA226_OK with `*power` set to 0, matching hardware behavior when CAL = 0.
- *
- * @param sensor Destination INA226 device handle.
- * @param power  Pointer to store the measured power in microwatts [µW].
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error while reading the power register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or power is NULL.
- *         - 3 : INA226_ERR_MATH_OVERFLOW; Scaled power exceeds 32-bit unsigned range.
- */
-INA226_Status_t INA226_Read_Power(const ina226_handle_t *sensor, uint32_t *power);
-
-/**
  * @brief Set alert latch mode for destination INA226 device.
  *
  * @param sensor Destination INA226 device handle.
@@ -465,6 +578,40 @@ INA226_Status_t INA226_Read_Power(const ina226_handle_t *sensor, uint32_t *power
  *               or latch is not a valid latch option.
  */
 INA226_Status_t INA226_Set_Alert_Latch(const ina226_handle_t *sensor, INA226_Alert_Latch_t latch);
+
+/** @} */ /* end of ina226_alert */
+
+/**
+ * @defgroup ina226_device_id Device Identification
+ * @brief Read manufacturer and die identification registers from the INA226 device.
+ * @{
+ */
+
+/**
+ * @brief Read the Manufacturer ID from destination INA226 device.
+ *
+ * @param sensor     Destination INA226 device handle.
+ * @param out_mfg_id Pointer to store the Manufacturer ID (expected value: 0x5449, "TI").
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while reading the register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or out_mfg_id is NULL.
+ */
+INA226_Status_t INA226_Read_Manufacturer_ID(const ina226_handle_t *sensor, uint16_t *out_mfg_id);
+
+/**
+ * @brief Read the Die ID and revision from destination INA226 device.
+ *
+ * @param sensor     Destination INA226 device handle.
+ * @param out_die_id Pointer to store the Die ID (expected value: 0x2260).
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while reading the register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or out_die_id is NULL.
+ */
+INA226_Status_t INA226_Read_Die_ID(const ina226_handle_t *sensor, uint16_t *out_die_id);
+
+/** @} */ /* end of ina226_device_id */
 
 #ifdef __cplusplus
 }
