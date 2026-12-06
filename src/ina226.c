@@ -229,12 +229,17 @@ INA226_Status_t INA226_Reset(ina226_handle_t *sensor) {
     return INA226_OK;
 }
 
-INA226_Status_t INA226_Init(ina226_handle_t *sensor) {
+INA226_Status_t INA226_Init(ina226_handle_t *sensor, const ina226_config_t *cfg) {
 
-    if (sensor == NULL || sensor->cfg == NULL) {
+    if (sensor == NULL || cfg == NULL) {
         return INA226_ERR_INVALID_PARAM;
     }
 
+    if (cfg->i2c_read == NULL || cfg->i2c_write == NULL || cfg->r_shunt_uOhm == 0U) {
+        return INA226_ERR_INVALID_PARAM;
+    }
+
+    sensor->cfg = cfg;
     sensor->configuration_shadow_reg = INA226_CONFIG_DEFAULT_VAL;
     sensor->current_lsb_q16_16_uA = 0U;
 

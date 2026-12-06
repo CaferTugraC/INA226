@@ -226,14 +226,15 @@ typedef struct {
 /**
  * @brief INA226 runtime device handle binding a static configuration to calibration and shadow register state.
  *
- * @details Assign cfg to point to a valid ina226_config_t instance, then call INA226_Init()
- *          before using the handle to initialize current_lsb_q16_16_uA to 0 and
- *          configuration_shadow_reg to the power-on default (0x4127). Call INA226_Calibrate()
- *          to compute and program the device's Calibration Register and populate
- *          current_lsb_q16_16_uA.
+ * @details Initialize a handle by calling INA226_Init() with a pointer to a valid
+ *          ina226_config_t instance, which binds cfg, clears current_lsb_q16_16_uA to 0,
+ *          and sets configuration_shadow_reg to the power-on default (0x4127). Call
+ *          INA226_Calibrate() to compute and program the device's Calibration Register
+ *          and populate current_lsb_q16_16_uA.
  *
- * @note Do not modify current_lsb_q16_16_uA or configuration_shadow_reg directly; they are
- *       managed by the driver lifecycle, calibration, and configuration functions.
+ * @note Do not modify cfg, current_lsb_q16_16_uA, or configuration_shadow_reg directly;
+ *       all fields are managed by the driver lifecycle, calibration, and configuration
+ *       functions.
  *
  * @see ina226_config_t
  * @see INA226_Init
@@ -262,23 +263,27 @@ typedef struct {
  */
 
 /**
- * @brief Initialize an INA226 device handle with default runtime state.
+ * @brief Initialize an INA226 device handle with its hardware configuration and default runtime state.
  *
- * @details Performs software-only initialization (no I2C transaction): sets
- *          sensor->configuration_shadow_reg to the power-on default (0x4127) and
- *          sensor->current_lsb_q16_16_uA to 0. The caller must set sensor->cfg to a
- *          valid ina226_config_t instance before calling this function.
+ * @details Performs software-only initialization (no I2C transaction): validates cfg, binds
+ *          sensor->cfg to cfg, sets sensor->configuration_shadow_reg to the power-on default
+ *          (0x4127), and clears sensor->current_lsb_q16_16_uA to 0. On error, *sensor is left
+ *          unchanged.
  *
- * @note Calling INA226_Init() on an already initialized handle overwrites its runtime
- *       state back to the power-on defaults (0x4127 and 0) without performing any I2C
- *       access, which may be used as a software-only handle reset.
+ * @note The structure pointed to by cfg must remain valid for the entire lifetime of sensor.
+ *       Calling INA226_Init() on an already initialized handle updates sensor->cfg and resets
+ *       its runtime state back to the power-on defaults (0x4127 and 0) without performing any
+ *       I2C access, which may be used as a software-only handle reset.
  *
- * @param sensor Destination INA226 device handle with a valid cfg pointer.
+ * @param sensor Destination INA226 device handle. Must not be NULL.
+ * @param cfg    Pointer to the device's hardware and I2C transport configuration. Must not be
+ *               NULL, and must have non-NULL i2c_read/i2c_write callbacks and non-zero r_shunt_uOhm.
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, cfg, cfg->i2c_read, or cfg->i2c_write is NULL,
+ *               or cfg->r_shunt_uOhm is 0.
  */
-INA226_Status_t INA226_Init(ina226_handle_t *sensor);
+INA226_Status_t INA226_Init(ina226_handle_t *sensor, const ina226_config_t *cfg);
 
 /**
  * @brief Reset the destination INA226 device to power-on default register states and reset handle state.
