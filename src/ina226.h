@@ -179,6 +179,51 @@ typedef struct {
 } ina226_config_t;
 
 /**
+ * @brief Sensor measurement configuration profile.
+ *
+ * @details Holds the sample averaging mode (avg_mode), bus voltage conversion time (vbus_ct),
+ *          and shunt voltage conversion time (vsh_ct). Callers may define immutable const profiles
+ *          for reuse or modify fields dynamically at runtime.
+ *
+ * @see INA226_MEAS_CONFIG_INIT
+ * @see INA226_MEAS_CONFIG_DEFAULT
+ * @see INA226_Prepare_Meas_Config
+ * @see INA226_Start_Continuous_Measurement
+ * @see INA226_Trigger_Measurement
+ * @see INA226_Configure_Measurement
+ */
+typedef struct {
+    INA226_Avg_Time_t avg_mode; /**< Sample averaging mode option (INA226_AVG_1 .. INA226_AVG_1024). */
+    INA226_Conv_Time_t vbus_ct; /**< Bus voltage conversion time option (INA226_CT_140_US .. INA226_CT_8244_US). */
+    INA226_Conv_Time_t vsh_ct;  /**< Shunt voltage conversion time option (INA226_CT_140_US .. INA226_CT_8244_US). */
+} ina226_meas_config_t;
+
+// TODO Bunlar buradan daha uygun bir yere taşınabilir.
+/**
+ * @brief Static initializer macro for an ina226_meas_config_t structure.
+ *
+ * @note All arguments must be valid INA226 configuration option macros. No range validation
+ *       is performed by this macro; use INA226_Prepare_Meas_Config() for runtime validation.
+ *
+ * @param avg    Sample averaging mode option (INA226_AVG_1 .. INA226_AVG_1024).
+ * @param vbus   Bus voltage conversion time option (INA226_CT_140_US .. INA226_CT_8244_US).
+ * @param vshunt Shunt voltage conversion time option (INA226_CT_140_US .. INA226_CT_8244_US).
+ */
+#define INA226_MEAS_CONFIG_INIT(avg, vbus, vshunt) \
+    { .avg_mode = (avg), .vbus_ct = (vbus), .vsh_ct = (vshunt) }
+
+/**
+ * @brief Default initializer macro for an ina226_meas_config_t structure.
+ *
+ * @note Power-on default measurement settings: 1-sample averaging (INA226_AVG_1),
+ *       1.1 ms bus voltage conversion time (INA226_CT_1100_US), and
+ *       1.1 ms shunt voltage conversion time (INA226_CT_1100_US).
+ */
+#define INA226_MEAS_CONFIG_DEFAULT \
+    INA226_MEAS_CONFIG_INIT(INA226_AVG_1, INA226_CT_1100_US, INA226_CT_1100_US)
+
+
+/**
  * @brief INA226 runtime device handle binding a static configuration to calibration and shadow register state.
  *
  * @details Assign cfg to point to a valid ina226_config_t instance, then call INA226_Init()
@@ -194,7 +239,7 @@ typedef struct {
  * @see INA226_Init
  * @see INA226_Calibrate
  * @see INA226_Reset
- * @see INA226_Apply_Configuration
+ * @see INA226_Configure_Measurement
  */
 typedef struct {
     const ina226_config_t *cfg;        /**< Pointer to the device's immutable hardware and I2C configuration. Must not be NULL. */
@@ -203,8 +248,7 @@ typedef struct {
                                             Zero indicates an uncalibrated handle. Power_LSB is derived dynamically
                                             as 25 * Current_LSB. */
     uint16_t configuration_shadow_reg; /**< Shadow copy of the 16-bit Configuration Register (0x00) holding the
-                                            assumed device state and staged options. Initialized to 0x4127 (POR
-                                            default) by INA226_Init(). */
+                                            assumed device state. Initialized to 0x4127 (POR default) by INA226_Init(). */
 } ina226_handle_t;
 
 /* ========================================================================= */
@@ -258,16 +302,16 @@ INA226_Status_t INA226_Reset(ina226_handle_t *sensor);
 /**
  * @brief Place the destination INA226 device into power-down (shutdown) mode.
  *
- * @details Reads sensor->configuration_shadow_reg, sets the operating mode bits [2:0] to
- *          INA226_SHUT_DOWN (0b000), and writes the full 16-bit value to the Configuration
- *          Register (0x00) over I2C. On I2C success, updates the mode bits in
- *          sensor->configuration_shadow_reg to INA226_SHUT_DOWN. On I2C failure, the shadow
- *          register is left unchanged.
+ * @details Sets the operating mode to power-down while preserving the current averaging
+ *          and conversion time settings, using a single I2C write to the Configuration
+ *          Register (0x00) without performing an I2C read. On parameter or state errors,
+ *          no I2C transaction is performed; on I2C failure, the handle's cached
+ *          configuration state is left unchanged.
  *
- * @note Because the entire shadow register is written to the device, any configuration
- *       options previously staged with INA226_Prepare_*() are also applied.
+ * @note Returning from power-down mode to an active measurement mode requires a 40 µs
+ *       full-recovery time (datasheet SBOS547A).
  *
- * @param sensor Destination INA226 device handle.
+ * @param sensor Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
@@ -281,102 +325,42 @@ INA226_Status_t INA226_Power_Down(ina226_handle_t *sensor);
 
 /**
  * @defgroup ina226_config Configuration
- * @brief Configure conversion times, averaging, and operating mode via staged shadow register or direct writes.
+ * @brief Configure conversion times, averaging, and operating mode.
+ * @details When multiple error conditions apply to a single call in this group, checks are
+ *          evaluated in order: parameter validation (INA226_ERR_INVALID_PARAM), then
+ *          handle/device state (INA226_ERR_INVALID_STATE), then I2C transport (INA226_ERR_I2C).
  * @{
  */
 
 /**
- * @name Staged Configuration (Shadow Register)
+ * @name Measurement Configuration Struct
  * @{
  */
 
 /**
- * @brief Stage shunt voltage conversion time in the handle's shadow configuration register.
+ * @brief Validate and populate an ina226_meas_config_t structure.
  *
- * @details Updates the shunt voltage conversion time bits [5:3] of
- *          sensor->configuration_shadow_reg without performing an I2C transaction.
+ * @details Performs software-only validation (no I2C transaction) on the provided
+ *          averaging mode and bus/shunt conversion time options. If all inputs are
+ *          valid, updates *meas_cfg with the new settings. On error, *meas_cfg is
+ *          left unchanged.
  *
- * @note Changes apply only to the handle. Call INA226_Apply_Configuration() (or
- *       INA226_Trigger_Measurement() in triggered mode) to write staged settings to the device.
- *
- * @param sensor    Destination INA226 device handle.
- * @param conv_time Selected conversion time option (e.g. INA226_CT_1100_US).
+ * @param meas_cfg Pointer to the measurement configuration structure to populate. Must not be NULL.
+ * @param avg_mode Sample averaging mode option. Valid values:
+ *                 INA226_AVG_1, INA226_AVG_4, INA226_AVG_16, INA226_AVG_64,
+ *                 INA226_AVG_128, INA226_AVG_256, INA226_AVG_512, INA226_AVG_1024.
+ * @param vbus_ct  Bus voltage conversion time option. Valid values:
+ *                 INA226_CT_140_US, INA226_CT_204_US, INA226_CT_332_US, INA226_CT_588_US,
+ *                 INA226_CT_1100_US, INA226_CT_2116_US, INA226_CT_4156_US, INA226_CT_8244_US.
+ * @param vsh_ct   Shunt voltage conversion time option. Valid values:
+ *                 INA226_CT_140_US, INA226_CT_204_US, INA226_CT_332_US, INA226_CT_588_US,
+ *                 INA226_CT_1100_US, INA226_CT_2116_US, INA226_CT_4156_US, INA226_CT_8244_US.
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or conv_time is outside valid range.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
+ *         - 2 : INA226_ERR_INVALID_PARAM; meas_cfg is NULL, or avg_mode, vbus_ct, or vsh_ct
+ *               is outside its valid range.
  */
-INA226_Status_t INA226_Prepare_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
-
-/**
- * @brief Stage bus voltage conversion time in the handle's shadow configuration register.
- *
- * @details Updates the bus voltage conversion time bits [8:6] of
- *          sensor->configuration_shadow_reg without performing an I2C transaction.
- *
- * @note Changes apply only to the handle. Call INA226_Apply_Configuration() (or
- *       INA226_Trigger_Measurement() in triggered mode) to write staged settings to the device.
- *
- * @param sensor    Destination INA226 device handle.
- * @param conv_time Selected conversion time option (e.g. INA226_CT_1100_US).
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or conv_time is outside valid range.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
- */
-INA226_Status_t INA226_Prepare_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
-
-/**
- * @brief Stage operating mode in the handle's shadow configuration register.
- *
- * @details Updates the operating mode bits [2:0] of sensor->configuration_shadow_reg
- *          without performing an I2C transaction.
- *
- * @note Changes apply only to the handle. Call INA226_Apply_Configuration() to write
- *       staged settings to the device.
- *
- * @param sensor Destination INA226 device handle.
- * @param mode   Selected operating mode option (e.g. INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE).
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or mode is outside valid range.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
- */
-INA226_Status_t INA226_Prepare_Operating_Mode(ina226_handle_t *sensor, INA226_Mode_t mode);
-
-/**
- * @brief Stage sample averaging mode in the handle's shadow configuration register.
- *
- * @details Updates the averaging mode bits [11:9] of sensor->configuration_shadow_reg
- *          without performing an I2C transaction.
- *
- * @note Changes apply only to the handle. Call INA226_Apply_Configuration() (or
- *       INA226_Trigger_Measurement() in triggered mode) to write staged settings to the device.
- *
- * @param sensor   Destination INA226 device handle.
- * @param avg_time Selected averaging mode option (e.g. INA226_AVG_64).
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or avg_time is outside valid range.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
- */
-INA226_Status_t INA226_Prepare_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Time_t avg_time);
-
-/**
- * @brief Write the staged shadow configuration register to the destination INA226 device.
- *
- * @details Reads sensor->configuration_shadow_reg and writes the full 16-bit value to the
- *          device's Configuration Register (0x00) in a single I2C write transaction.
- *
- * @param sensor Destination INA226 device handle.
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
- */
-INA226_Status_t INA226_Apply_Configuration(ina226_handle_t *sensor);
+INA226_Status_t INA226_Prepare_Meas_Config(ina226_meas_config_t *meas_cfg, INA226_Avg_Time_t avg_mode, INA226_Conv_Time_t vbus_ct, INA226_Conv_Time_t vsh_ct);
 
 /** @} */
 
@@ -386,18 +370,120 @@ INA226_Status_t INA226_Apply_Configuration(ina226_handle_t *sensor);
  */
 
 /**
+ * @brief Configure the device and start continuous measurements.
+ *
+ * @details Updates the operating mode to the selected continuous mode and, when meas_cfg
+ *          is non-NULL, applies its averaging mode and bus/shunt conversion time settings
+ *          in a single I2C write to the Configuration Register (0x00) without performing an
+ *          I2C read. Passing NULL for meas_cfg preserves the previously configured
+ *          measurement settings and updates only the operating mode.
+ *
+ *          On I2C success, any conversion currently in progress is aborted and continuous
+ *          conversions begin under the new settings. On parameter or state errors, no I2C
+ *          transaction is performed; on I2C failure, the handle's cached configuration
+ *          state is left unchanged.
+ *
+ * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param meas_cfg Measurement configuration (averaging and conversion times) to apply, or NULL
+ *                 to preserve the current measurement settings.
+ * @param mode     Continuous operating mode to start:
+ *                 INA226_CONTINUOUS_SHUNT_VOLTAGE (0x05),
+ *                 INA226_CONTINUOUS_BUS_VOLTAGE (0x06), or
+ *                 INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE (0x07).
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
+ *               while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, mode is not a valid
+ *               continuous operating mode, or (when meas_cfg is non-NULL) any field in
+ *               meas_cfg is outside its valid range.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
+ */
+INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, const ina226_meas_config_t *meas_cfg, INA226_Mode_t mode);
+
+/**
+ * @brief Configure the device and trigger a single-shot measurement conversion.
+ *
+ * @details Updates the operating mode to the selected triggered mode and, when meas_cfg
+ *          is non-NULL, applies its averaging mode and bus/shunt conversion time settings
+ *          in a single I2C write to the Configuration Register (0x00) without performing an
+ *          I2C read. Passing NULL for meas_cfg preserves the previously configured
+ *          measurement settings and updates only the operating mode.
+ *
+ *          On I2C success, any conversion currently in progress is aborted and a single-shot
+ *          conversion is started. On parameter or state errors, no I2C transaction is
+ *          performed; on I2C failure, the handle's cached configuration state is left unchanged.
+ *
+ * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param meas_cfg Measurement configuration (averaging and conversion times) to apply, or NULL
+ *                 to preserve the current measurement settings.
+ * @param mode     Single-shot operating mode to trigger:
+ *                 INA226_TRIGGERED_SHUNT_VOLTAGE (0x01),
+ *                 INA226_TRIGGERED_BUS_VOLTAGE (0x02), or
+ *                 INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE (0x03).
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
+ *               while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, mode is not a valid
+ *               triggered operating mode, or (when meas_cfg is non-NULL) any field in
+ *               meas_cfg is outside its valid range.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
+ */
+INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, const ina226_meas_config_t *meas_cfg, INA226_Mode_t mode);
+
+/**
+ * @brief Update measurement settings while the device is in continuous or power-down mode.
+ *
+ * @details Applies the averaging mode and bus/shunt conversion time settings from meas_cfg
+ *          while preserving the current operating mode, using a single I2C write to the
+ *          Configuration Register (0x00) without performing an I2C read.
+ *
+ *          On I2C success, if the device is in continuous mode, any conversion currently in
+ *          progress is aborted and conversions restart with the new settings (in power-down
+ *          mode, no conversion is started). On parameter or state errors, no I2C transaction
+ *          is performed; on I2C failure, the handle's cached configuration state is left unchanged.
+ *
+ * @note Measurement settings cannot be updated with this function while the device is in a
+ *       triggered mode, because writing to the Configuration Register would start an
+ *       unintended single-shot conversion. To change settings in triggered mode, pass the
+ *       new configuration directly to INA226_Trigger_Measurement(), or call INA226_Power_Down()
+ *       first if you do not want to start a conversion.
+ *
+ * @see INA226_Trigger_Measurement
+ * @see INA226_Power_Down
+ *
+ * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param meas_cfg Measurement configuration (averaging and conversion times) to apply. Must not be NULL.
+ * @return INA226_Status_t
+ *         - 0 : INA226_OK; Success.
+ *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
+ *               while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, or meas_cfg is NULL, or any
+ *               field in meas_cfg is outside its valid range.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init(),
+ *               or the device is currently in a triggered operating mode.
+ */
+INA226_Status_t INA226_Configure_Measurement(ina226_handle_t *sensor, const ina226_meas_config_t *meas_cfg);
+
+/**
  * @brief Set shunt voltage conversion time for destination INA226 device.
  *
- * @details Reads sensor->configuration_shadow_reg, updates the shunt voltage conversion time
- *          bits [5:3], and writes the full 16-bit value to the Configuration Register (0x00)
- *          over I2C (no I2C read is performed). On I2C success, updates
- *          sensor->configuration_shadow_reg; on I2C failure, the shadow register is left unchanged.
+ * @details Updates the shunt voltage conversion time while preserving all other
+ *          configuration settings, using a single I2C write to the Configuration Register
+ *          (0x00) without performing an I2C read. On I2C success, if the device is in
+ *          continuous mode, any conversion in progress is aborted and conversions restart
+ *          with the new setting (in power-down mode, no conversion is started). On parameter
+ *          or state errors, no I2C transaction is performed; on I2C failure, the handle's
+ *          cached configuration state is left unchanged.
  *
- * @note Because the entire shadow register is written to the device, any configuration
- *       options previously staged with INA226_Prepare_*() are also applied.
+ * @note Calling this function while the device is in a triggered mode writes to the
+ *       Configuration Register and starts a new single-shot conversion. To prevent
+ *       unintended conversions in triggered mode, use INA226_Configure_Measurement() or
+ *       call INA226_Power_Down() beforehand.
  *
- * @param sensor    Destination INA226 device handle.
- * @param conv_time Selected conversion time option for the device (e.g. INA226_CT_1100_US).
+ * @param sensor    Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param conv_time Selected conversion time option (INA226_CT_140_US .. INA226_CT_8244_US).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
@@ -410,16 +496,21 @@ INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor
 /**
  * @brief Set bus voltage conversion time option for destination INA226 device.
  *
- * @details Reads sensor->configuration_shadow_reg, updates the bus voltage conversion time
- *          bits [8:6], and writes the full 16-bit value to the Configuration Register (0x00)
- *          over I2C (no I2C read is performed). On I2C success, updates
- *          sensor->configuration_shadow_reg; on I2C failure, the shadow register is left unchanged.
+ * @details Updates the bus voltage conversion time while preserving all other
+ *          configuration settings, using a single I2C write to the Configuration Register
+ *          (0x00) without performing an I2C read. On I2C success, if the device is in
+ *          continuous mode, any conversion in progress is aborted and conversions restart
+ *          with the new setting (in power-down mode, no conversion is started). On parameter
+ *          or state errors, no I2C transaction is performed; on I2C failure, the handle's
+ *          cached configuration state is left unchanged.
  *
- * @note Because the entire shadow register is written to the device, any configuration
- *       options previously staged with INA226_Prepare_*() are also applied.
+ * @note Calling this function while the device is in a triggered mode writes to the
+ *       Configuration Register and starts a new single-shot conversion. To prevent
+ *       unintended conversions in triggered mode, use INA226_Configure_Measurement() or
+ *       call INA226_Power_Down() beforehand.
  *
- * @param sensor    Destination INA226 device handle.
- * @param conv_time Selected conversion time option for the device (e.g. INA226_CT_1100_US).
+ * @param sensor    Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param conv_time Selected conversion time option (INA226_CT_140_US .. INA226_CT_8244_US).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
@@ -430,40 +521,23 @@ INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor
 INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
 
 /**
- * @brief Set operating mode for destination INA226 device.
- *
- * @details Reads sensor->configuration_shadow_reg, updates the operating mode bits [2:0],
- *          and writes the full 16-bit value to the Configuration Register (0x00) over I2C
- *          (no I2C read is performed). On I2C success, updates
- *          sensor->configuration_shadow_reg; on I2C failure, the shadow register is left unchanged.
- *
- * @note Because the entire shadow register is written to the device, any configuration
- *       options previously staged with INA226_Prepare_*() are also applied.
- *
- * @param sensor Destination INA226 device handle.
- * @param mode   Selected operating mode option (e.g. INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE).
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or mode is outside valid range.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
- */
-INA226_Status_t INA226_Set_Operating_Mode(ina226_handle_t *sensor, INA226_Mode_t mode);
-
-/**
  * @brief Set sample averaging mode for destination INA226 device.
  *
- * @details Reads sensor->configuration_shadow_reg, updates the averaging mode bits [11:9],
- *          and writes the full 16-bit value to the Configuration Register (0x00) over I2C
- *          (no I2C read is performed). On I2C success, updates
- *          sensor->configuration_shadow_reg; on I2C failure, the shadow register is left unchanged.
+ * @details Updates the sample averaging mode while preserving all other configuration
+ *          settings, using a single I2C write to the Configuration Register (0x00) without
+ *          performing an I2C read. On I2C success, if the device is in continuous mode,
+ *          any conversion in progress is aborted and conversions restart with the new
+ *          setting (in power-down mode, no conversion is started). On parameter or state
+ *          errors, no I2C transaction is performed; on I2C failure, the handle's cached
+ *          configuration state is left unchanged.
  *
- * @note Because the entire shadow register is written to the device, any configuration
- *       options previously staged with INA226_Prepare_*() are also applied.
+ * @note Calling this function while the device is in a triggered mode writes to the
+ *       Configuration Register and starts a new single-shot conversion. To prevent
+ *       unintended conversions in triggered mode, use INA226_Configure_Measurement() or
+ *       call INA226_Power_Down() beforehand.
  *
- * @param sensor   Destination INA226 device handle.
- * @param avg_time Selected averaging mode option (e.g. INA226_AVG_64).
+ * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param avg_time Selected averaging mode option (INA226_AVG_1 .. INA226_AVG_1024).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
@@ -518,36 +592,9 @@ INA226_Status_t INA226_Calibrate(ina226_handle_t *sensor, uint32_t current_lsb);
 
 /**
  * @defgroup ina226_measurements Measurements
- * @brief Trigger single-shot conversions and read measured current, bus/shunt voltage, and power.
+ * @brief Read measured current, bus/shunt voltage, and power.
  * @{
  */
-
-/**
- * @brief Trigger a single-shot measurement conversion on the destination INA226 device.
- *
- * @details Reads sensor->configuration_shadow_reg, sets the operating mode bits [2:0] to
- *          trigger_mode, and writes the full 16-bit value to the Configuration Register (0x00)
- *          over I2C to start a single-shot conversion. On I2C success, updates the mode bits
- *          in sensor->configuration_shadow_reg to trigger_mode. On I2C failure, the shadow
- *          register is left unchanged.
- *
- * @note Because the entire shadow register is written to the device, any configuration
- *       options previously staged with INA226_Prepare_*() are applied together with the
- *       trigger, so calling INA226_Apply_Configuration() beforehand is not required.
- *
- * @param sensor       Destination INA226 device handle.
- * @param trigger_mode Single-shot operating mode to trigger: INA226_TRIGGERED_SHUNT_VOLTAGE (0x01),
- *                     INA226_TRIGGERED_BUS_VOLTAGE (0x02), or
- *                     INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE (0x03).
- * @return INA226_Status_t
- *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or trigger_mode is not
- *               a valid triggered operating mode.
- *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
- */
-INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, INA226_Mode_t trigger_mode);
 
 /**
  * @brief Read measured current from destination INA226 device.
