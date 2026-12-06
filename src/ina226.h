@@ -55,7 +55,13 @@ typedef uint8_t INA226_Config_Option_t;
 
 /**
  * @brief Return value status codes of the driver functions.
- * 
+ *
+ * @details When multiple error conditions apply to a single API call, upfront checks are
+ *          evaluated in order: parameter validation (INA226_ERR_INVALID_PARAM), then
+ *          handle/device state (INA226_ERR_INVALID_STATE), then I2C transport
+ *          (INA226_ERR_I2C). Checks that depend on handle configuration or a register
+ *          read (such as computed CAL range in INA226_Calibrate() or active-alert-dependent
+ *          checks in INA226_Set_Alert_Limit()) are evaluated once those prerequisites succeed.
  */
 typedef INA226_Config_Option_t INA226_Status_t;
 #define INA226_OK                   ((INA226_Status_t)0U) /**< Operation completed successfully. */
@@ -259,6 +265,9 @@ typedef struct {
 /**
  * @defgroup ina226_device_control Device Control
  * @brief Initialize, reset, and control the power state of the INA226 device.
+ * @details Error precedence follows INA226_Status_t: parameter validation
+ *          (INA226_ERR_INVALID_PARAM), then handle state (INA226_ERR_INVALID_STATE),
+ *          then I2C transport (INA226_ERR_I2C).
  * @{
  */
 
@@ -295,11 +304,11 @@ INA226_Status_t INA226_Init(ina226_handle_t *sensor, const ina226_config_t *cfg)
  *
  * @note The handle must be initialized with INA226_Init() beforehand.
  *
- * @param sensor Destination INA226 device handle.
+ * @param sensor Destination INA226 device handle. Must not be NULL.
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, or sensor->cfg->i2c_write is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Reset(ina226_handle_t *sensor);
@@ -316,12 +325,11 @@ INA226_Status_t INA226_Reset(ina226_handle_t *sensor);
  * @note Returning from power-down mode to an active measurement mode requires a 40 µs
  *       full-recovery time (datasheet SBOS547A).
  *
- * @param sensor Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor Destination INA226 device handle. Must not be NULL.
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Power_Down(ina226_handle_t *sensor);
@@ -365,7 +373,10 @@ INA226_Status_t INA226_Power_Down(ina226_handle_t *sensor);
  *         - 2 : INA226_ERR_INVALID_PARAM; meas_cfg is NULL, or avg_mode, vbus_ct, or vsh_ct
  *               is outside its valid range.
  */
-INA226_Status_t INA226_Prepare_Meas_Config(ina226_meas_config_t *meas_cfg, INA226_Avg_Time_t avg_mode, INA226_Conv_Time_t vbus_ct, INA226_Conv_Time_t vsh_ct);
+INA226_Status_t INA226_Prepare_Meas_Config(ina226_meas_config_t *meas_cfg, 
+                                            INA226_Avg_Time_t avg_mode, 
+                                            INA226_Conv_Time_t vbus_ct, 
+                                            INA226_Conv_Time_t vsh_ct);
 
 /** @} */
 
@@ -388,7 +399,7 @@ INA226_Status_t INA226_Prepare_Meas_Config(ina226_meas_config_t *meas_cfg, INA22
  *          transaction is performed; on I2C failure, the handle's cached configuration
  *          state is left unchanged.
  *
- * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor   Destination INA226 device handle. Must not be NULL.
  * @param meas_cfg Measurement configuration (averaging and conversion times) to apply, or NULL
  *                 to preserve the current measurement settings.
  * @param mode     Continuous operating mode to start:
@@ -397,11 +408,10 @@ INA226_Status_t INA226_Prepare_Meas_Config(ina226_meas_config_t *meas_cfg, INA22
  *                 INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE (0x07).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, mode is not a valid
- *               continuous operating mode, or (when meas_cfg is non-NULL) any field in
- *               meas_cfg is outside its valid range.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, mode is not a valid continuous
+ *               operating mode, or (when meas_cfg is non-NULL) any field in meas_cfg is
+ *               outside its valid range.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, const ina226_meas_config_t *meas_cfg, INA226_Mode_t mode);
@@ -419,7 +429,7 @@ INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, con
  *          conversion is started. On parameter or state errors, no I2C transaction is
  *          performed; on I2C failure, the handle's cached configuration state is left unchanged.
  *
- * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor   Destination INA226 device handle. Must not be NULL.
  * @param meas_cfg Measurement configuration (averaging and conversion times) to apply, or NULL
  *                 to preserve the current measurement settings.
  * @param mode     Single-shot operating mode to trigger:
@@ -428,11 +438,10 @@ INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, con
  *                 INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE (0x03).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, mode is not a valid
- *               triggered operating mode, or (when meas_cfg is non-NULL) any field in
- *               meas_cfg is outside its valid range.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, mode is not a valid triggered
+ *               operating mode, or (when meas_cfg is non-NULL) any field in meas_cfg is
+ *               outside its valid range.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, const ina226_meas_config_t *meas_cfg, INA226_Mode_t mode);
@@ -458,14 +467,13 @@ INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, const ina226
  * @see INA226_Trigger_Measurement
  * @see INA226_Power_Down
  *
- * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor   Destination INA226 device handle. Must not be NULL.
  * @param meas_cfg Measurement configuration (averaging and conversion times) to apply. Must not be NULL.
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, or meas_cfg is NULL, or any
- *               field in meas_cfg is outside its valid range.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or meas_cfg is NULL, or any field in
+ *               meas_cfg is outside its valid range.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init(),
  *               or the device is currently in a triggered operating mode.
  */
@@ -487,13 +495,12 @@ INA226_Status_t INA226_Configure_Measurement(ina226_handle_t *sensor, const ina2
  *       unintended conversions in triggered mode, use INA226_Configure_Measurement() or
  *       call INA226_Power_Down() beforehand.
  *
- * @param sensor    Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor    Destination INA226 device handle. Must not be NULL.
  * @param conv_time Selected conversion time option (INA226_CT_140_US .. INA226_CT_8244_US).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or conv_time is outside valid range.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, or conv_time is outside valid range.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
@@ -514,13 +521,12 @@ INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor
  *       unintended conversions in triggered mode, use INA226_Configure_Measurement() or
  *       call INA226_Power_Down() beforehand.
  *
- * @param sensor    Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor    Destination INA226 device handle. Must not be NULL.
  * @param conv_time Selected conversion time option (INA226_CT_140_US .. INA226_CT_8244_US).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or conv_time is outside valid range.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, or conv_time is outside valid range.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, INA226_Conv_Time_t conv_time);
@@ -541,13 +547,12 @@ INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, 
  *       unintended conversions in triggered mode, use INA226_Configure_Measurement() or
  *       call INA226_Power_Down() beforehand.
  *
- * @param sensor   Destination INA226 device handle (sensor and sensor->cfg must not be NULL).
+ * @param sensor   Destination INA226 device handle. Must not be NULL.
  * @param avg_time Selected averaging mode option (INA226_AVG_1 .. INA226_AVG_1024).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
- *         - 1 : INA226_ERR_I2C; I2C communication error (or sensor->cfg->i2c_write is NULL)
- *               while writing to the configuration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor or sensor->cfg is NULL, or avg_time is outside valid range.
+ *         - 1 : INA226_ERR_I2C; I2C communication error while writing to the configuration register.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, or avg_time is outside valid range.
  *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Set_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Time_t avg_time);
@@ -559,6 +564,9 @@ INA226_Status_t INA226_Set_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Ti
 /**
  * @defgroup ina226_calibration Calibration
  * @brief Compute and program the INA226 calibration register for current and power scaling.
+ * @details Upfront error precedence follows INA226_Status_t (INA226_ERR_INVALID_PARAM,
+ *          then INA226_ERR_INVALID_STATE), followed by derived CAL range/overflow validation
+ *          and I2C transport (INA226_ERR_I2C).
  * @{
  */
 
@@ -581,15 +589,16 @@ INA226_Status_t INA226_Set_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Ti
  * @note The calibration register is written over I2C before updating the handle. On any error,
  *       sensor->current_lsb_q16_16_uA is left unchanged.
  *
- * @param sensor      Destination INA226 device handle containing a valid configuration with r_shunt_uOhm.
+ * @param sensor      Destination INA226 device handle initialized with INA226_Init().
  * @param current_lsb Desired Current_LSB in microamperes [µA] (must be non-zero).
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while writing the calibration register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, or sensor->cfg->i2c_write is NULL,
- *               r_shunt_uOhm or current_lsb is 0, or calculated CAL is outside [1 .. 32767].
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, current_lsb is 0, or calculated CAL
+ *               is outside [1 .. 32767].
  *         - 3 : INA226_ERR_MATH_OVERFLOW; Back-calculated actual Current_LSB is >= 65536 µA
  *               (i.e. CAL * r_shunt_uOhm <= 78125) and cannot fit in Q16.16 uint32_t.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Calibrate(ina226_handle_t *sensor, uint32_t current_lsb);
 
@@ -598,6 +607,9 @@ INA226_Status_t INA226_Calibrate(ina226_handle_t *sensor, uint32_t current_lsb);
 /**
  * @defgroup ina226_measurements Measurements
  * @brief Read measured current, bus/shunt voltage, and power.
+ * @details Error precedence follows INA226_Status_t: parameter validation
+ *          (INA226_ERR_INVALID_PARAM), then handle state (INA226_ERR_INVALID_STATE),
+ *          then I2C transport (INA226_ERR_I2C) and math overflow (INA226_ERR_MATH_OVERFLOW).
  * @{
  */
 
@@ -614,7 +626,8 @@ INA226_Status_t INA226_Calibrate(ina226_handle_t *sensor, uint32_t current_lsb);
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the current register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or current is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or current is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Read_Current(const ina226_handle_t *sensor, int32_t *current);
 
@@ -626,7 +639,8 @@ INA226_Status_t INA226_Read_Current(const ina226_handle_t *sensor, int32_t *curr
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the shunt voltage register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or voltage is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or voltage is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Read_Shunt_Voltage(const ina226_handle_t *sensor, int32_t *voltage);
 
@@ -638,7 +652,8 @@ INA226_Status_t INA226_Read_Shunt_Voltage(const ina226_handle_t *sensor, int32_t
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the bus voltage register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or voltage is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or voltage is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Read_Bus_Voltage(const ina226_handle_t *sensor, uint32_t *voltage);
 
@@ -655,8 +670,9 @@ INA226_Status_t INA226_Read_Bus_Voltage(const ina226_handle_t *sensor, uint32_t 
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the power register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or power is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or power is NULL.
  *         - 3 : INA226_ERR_MATH_OVERFLOW; Scaled power exceeds 32-bit unsigned range.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Read_Power(const ina226_handle_t *sensor, uint32_t *power);
 
@@ -665,6 +681,10 @@ INA226_Status_t INA226_Read_Power(const ina226_handle_t *sensor, uint32_t *power
 /**
  * @defgroup ina226_alert Alert Management
  * @brief Configure alert pin functions, limits, latch mode, and read alert status flags.
+ * @details Upfront error precedence follows INA226_Status_t: parameter validation
+ *          (INA226_ERR_INVALID_PARAM), then handle state (INA226_ERR_INVALID_STATE),
+ *          then I2C transport (INA226_ERR_I2C). Alert-mode-dependent checks in
+ *          INA226_Set_Alert_Limit() are evaluated after reading the active alert function.
  * @{
  */
 
@@ -676,8 +696,8 @@ INA226_Status_t INA226_Read_Power(const ina226_handle_t *sensor, uint32_t *power
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while updating the mask/enable register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
- *               or alert_func combination is invalid.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, or alert_func combination is invalid.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Set_Alert_Pin_Function(const ina226_handle_t *sensor, INA226_Alert_Func_t alert_func);
 
@@ -689,7 +709,8 @@ INA226_Status_t INA226_Set_Alert_Pin_Function(const ina226_handle_t *sensor, INA
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the mask/enable register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or alert_func is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or alert_func is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Get_Alert_Pin_Function(const ina226_handle_t *sensor, INA226_Alert_Func_t *alert_func);
 
@@ -709,11 +730,12 @@ INA226_Status_t INA226_Get_Alert_Pin_Function(const ina226_handle_t *sensor, INA
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading/writing alert registers.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
- *               or limit_value is negative for a bus voltage or power alert.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, or limit_value is negative for a
+ *               bus voltage or power alert.
  *         - 3 : INA226_ERR_MATH_OVERFLOW; Converted register value exceeds representable range.
- *         - 4 : INA226_ERR_INVALID_STATE; No limit-based alert function is configured (e.g. Conversion Ready),
- *               or a power alert is configured while the handle is uncalibrated (current_lsb_q16_16_uA == 0).
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init(),
+ *               no limit-based alert function is configured (e.g. Conversion Ready), or a power
+ *               alert is configured while the handle is uncalibrated (current_lsb_q16_16_uA == 0).
  */
 INA226_Status_t INA226_Set_Alert_Limit(const ina226_handle_t *sensor, int32_t limit_value);
 
@@ -732,7 +754,8 @@ INA226_Status_t INA226_Set_Alert_Limit(const ina226_handle_t *sensor, int32_t li
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the mask/enable register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or alert_status is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or alert_status is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Get_Alert_Status(const ina226_handle_t *sensor, INA226_Alert_Status_t *alert_status);
 
@@ -744,8 +767,8 @@ INA226_Status_t INA226_Get_Alert_Status(const ina226_handle_t *sensor, INA226_Al
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while updating the mask/enable register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, i2c_read, or i2c_write is NULL,
- *               or latch is not a valid latch option.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor is NULL, or latch is not a valid latch option.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Set_Alert_Latch(const ina226_handle_t *sensor, INA226_Alert_Latch_t latch);
 
@@ -754,6 +777,9 @@ INA226_Status_t INA226_Set_Alert_Latch(const ina226_handle_t *sensor, INA226_Ale
 /**
  * @defgroup ina226_device_id Device Identification
  * @brief Read manufacturer and die identification registers from the INA226 device.
+ * @details Error precedence follows INA226_Status_t: parameter validation
+ *          (INA226_ERR_INVALID_PARAM), then handle state (INA226_ERR_INVALID_STATE),
+ *          then I2C transport (INA226_ERR_I2C).
  * @{
  */
 
@@ -765,7 +791,8 @@ INA226_Status_t INA226_Set_Alert_Latch(const ina226_handle_t *sensor, INA226_Ale
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or out_mfg_id is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or out_mfg_id is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Read_Manufacturer_ID(const ina226_handle_t *sensor, uint16_t *out_mfg_id);
 
@@ -777,7 +804,8 @@ INA226_Status_t INA226_Read_Manufacturer_ID(const ina226_handle_t *sensor, uint1
  * @return INA226_Status_t
  *         - 0 : INA226_OK; Success.
  *         - 1 : INA226_ERR_I2C; I2C communication error while reading the register.
- *         - 2 : INA226_ERR_INVALID_PARAM; sensor, sensor->cfg, sensor->cfg->i2c_read, or out_die_id is NULL.
+ *         - 2 : INA226_ERR_INVALID_PARAM; sensor or out_die_id is NULL.
+ *         - 4 : INA226_ERR_INVALID_STATE; Handle has not been initialized with INA226_Init().
  */
 INA226_Status_t INA226_Read_Die_ID(const ina226_handle_t *sensor, uint16_t *out_die_id);
 
