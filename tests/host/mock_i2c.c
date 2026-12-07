@@ -54,10 +54,12 @@ ina226_config_t Make_Mock_Config(uint8_t addr, uint32_t r_shunt_uOhm) {
     return cfg;
 }
 
+// Now INA226_Init handle this task
 ina226_handle_t Make_Mock_Handle(const ina226_config_t *cfg) {
     ina226_handle_t sensor = {
         .cfg = cfg,
-        .current_lsb_q16_16_uA = 0U
+        .current_lsb_q16_16_uA = 0U,
+        .configuration_shadow_reg = 0U
     };
     return sensor;
 }
