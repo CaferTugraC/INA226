@@ -256,7 +256,7 @@ INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, con
         return INA226_ERR_INVALID_PARAM;
     }
 
-    if (validate_configurations(meas_cfg) != INA226_OK) {
+    if (meas_cfg != NULL && validate_configurations(meas_cfg) != INA226_OK) {
         return INA226_ERR_INVALID_PARAM;
     }
 
@@ -307,7 +307,7 @@ INA226_Status_t INA226_Configure_Measurement(ina226_handle_t *sensor, const ina2
     uint16_t reg_val = sensor->configuration_shadow_reg;
 
     // If the current device state is any triggered mode, then return INA226_ERR_INVALID_STATE
-    if ((reg_val & 0x0007U) > INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE || (reg_val & 0x0007U) < INA226_TRIGGERED_SHUNT_VOLTAGE) {
+    if ((reg_val & 0x0007U) <= INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE && (reg_val & 0x0007U) >= INA226_TRIGGERED_SHUNT_VOLTAGE) {
         return INA226_ERR_INVALID_STATE;
     }
     
@@ -713,7 +713,7 @@ INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, const ina226
         return INA226_ERR_INVALID_PARAM;
     }
 
-    if (validate_configurations(meas_cfg) != INA226_OK) {
+    if (meas_cfg != NULL && validate_configurations(meas_cfg) != INA226_OK) {
         return INA226_ERR_INVALID_PARAM;
     }
 
