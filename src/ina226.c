@@ -230,11 +230,9 @@ INA226_Status_t INA226_Power_Down(ina226_handle_t *sensor) {
 }
 
 INA226_Status_t INA226_Prepare_Meas_Config(ina226_meas_config_t *meas_cfg, INA226_Avg_Time_t avg_mode, INA226_Conv_Time_t vbus_ct, INA226_Conv_Time_t vsh_ct) {
-    
-    // TODO bu kısımda meas_cfg değil girilen diğer parametreler doğrulanamlı
-    // ilk çözüm olarka bir struct olşturulup oraya koşulsuz parametre olarak geçilir
-    // eğer geçerliyse meas_cfg ye de aynı işelmler yapılır.
-    if (meas_cfg == NULL || validate_configurations(meas_cfg) != INA226_OK) {
+
+    ina226_meas_config_t validation_meas_cfg = { .avg_mode = avg_mode, .vbus_ct = vbus_ct, .vsh_ct = vsh_ct };
+    if (meas_cfg == NULL || validate_configurations(&validation_meas_cfg) != INA226_OK) {
         return INA226_ERR_INVALID_PARAM;
     }
 
