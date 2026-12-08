@@ -117,6 +117,99 @@ void test_INA226_Config_Functions_Should_Return_I2C_Error_And_Preserve_State_On_
 // Tests for INA226_Prepare_Meas_Config
 // =========================================================================
 
+void test_INA226_Prepare_Meas_Config_Should_Keep_Meas_Config_State_On_Invalid_Meas_Cfg(void) {
+    ina226_meas_config_t meas_cfg = INA226_MEAS_CONFIG_INIT(INA226_AVG_64, INA226_CT_588_US, INA226_CT_2116_US);
+    const ina226_meas_config_t expected_meas_cfg = meas_cfg;
+
+    const uint8_t invalid_values[] = { 8U, 0xFFU };
+    const size_t num_invalid = sizeof(invalid_values) / sizeof(invalid_values[0]);
+
+    for (size_t i = 0U; i < num_invalid; i++) {
+        uint8_t bad = invalid_values[i];
+
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(
+                                                            &meas_cfg,
+                                                            (INA226_Avg_Time_t)bad,
+                                                            INA226_CT_204_US,
+                                                            INA226_CT_140_US));
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.avg_mode, meas_cfg.avg_mode);
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.vbus_ct, meas_cfg.vbus_ct);
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.vsh_ct, meas_cfg.vsh_ct);
+
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(
+                                                            &meas_cfg,
+                                                            INA226_AVG_1024,
+                                                            (INA226_Conv_Time_t)bad,
+                                                            INA226_CT_140_US));
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.avg_mode, meas_cfg.avg_mode);
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.vbus_ct, meas_cfg.vbus_ct);
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.vsh_ct, meas_cfg.vsh_ct);
+
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(
+                                                            &meas_cfg,
+                                                            INA226_AVG_1024,
+                                                            INA226_CT_204_US,
+                                                            (INA226_Conv_Time_t)bad));
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.avg_mode, meas_cfg.avg_mode);
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.vbus_ct, meas_cfg.vbus_ct);
+        TEST_ASSERT_EQUAL_UINT8(expected_meas_cfg.vsh_ct, meas_cfg.vsh_ct);
+    }
+
+    TEST_ASSERT_EQUAL_HEX8(0U, mock_last_dev_addr);
+}
+
+void test_INA226_Prepare_Meas_Config_Should_Update_Meas_Config_Struct_On_Correct_Inputs(void) {
+    // Seed with invalid/dirty values to verify prior struct contents are not validated and are overwritten.
+    ina226_meas_config_t meas_cfg = { .avg_mode = 0xFFU, .vbus_ct = 0xFFU, .vsh_ct = 0xFFU };
+
+    for (uint8_t avg = INA226_AVG_1; avg <= INA226_AVG_1024; avg++) {
+        for (uint8_t vbus = INA226_CT_140_US; vbus <= INA226_CT_8244_US; vbus++) {
+            for (uint8_t vsh = INA226_CT_140_US; vsh <= INA226_CT_8244_US; vsh++) {
+                TEST_ASSERT_EQUAL(INA226_OK, INA226_Prepare_Meas_Config(
+                                                 &meas_cfg,
+                                                 (INA226_Avg_Time_t)avg,
+                                                 (INA226_Conv_Time_t)vbus,
+                                                 (INA226_Conv_Time_t)vsh));
+                TEST_ASSERT_EQUAL_UINT8(avg, meas_cfg.avg_mode);
+                TEST_ASSERT_EQUAL_UINT8(vbus, meas_cfg.vbus_ct);
+                TEST_ASSERT_EQUAL_UINT8(vsh, meas_cfg.vsh_ct);
+            }
+        }
+    }
+
+    TEST_ASSERT_EQUAL_HEX8(0U, mock_last_dev_addr);
+}
+
+void test_INA226_Prepare_Meas_Config_Should_Return_Error_Invalid_Param_On_Invalid_Inputs(void) {
+    ina226_meas_config_t meas_cfg = INA226_MEAS_CONFIG_INIT(INA226_AVG_4, INA226_CT_332_US, INA226_CT_588_US);
+
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(NULL, INA226_AVG_1, INA226_CT_1100_US, INA226_CT_1100_US));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(NULL, 0xFFU, 0xFFU, 0xFFU));
+
+    for (uint16_t i = (uint16_t)INA226_AVG_1024 + 1U; i <= UINT8_MAX; i++) {
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(
+                                                        &meas_cfg,
+                                                        (INA226_Avg_Time_t)i,
+                                                        INA226_CT_1100_US,
+                                                        INA226_CT_1100_US));
+    }
+
+    for (uint16_t i = (uint16_t)INA226_CT_8244_US + 1U; i <= UINT8_MAX; i++) {
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(
+                                                        &meas_cfg,
+                                                        INA226_AVG_1,
+                                                        (INA226_Conv_Time_t)i,
+                                                        INA226_CT_1100_US));
+
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Prepare_Meas_Config(
+                                                        &meas_cfg,
+                                                        INA226_AVG_1,
+                                                        INA226_CT_1100_US,
+                                                        (INA226_Conv_Time_t)i));
+    }
+
+    TEST_ASSERT_EQUAL_HEX8(0U, mock_last_dev_addr);
+}
 
 // =========================================================================
 // Tests for INA226_Configure_Measurement
@@ -523,7 +616,12 @@ int main(void) {
     RUN_TEST(test_INA226_Reset_Should_Return_Invalid_State_On_Non_Init_Handle);
     RUN_TEST(test_INA226_Reset_Should_Write_Reset_Command_And_Clear_Handle_Calibration);
     RUN_TEST(test_INA226_Reset_Should_Return_I2C_Error_On_I2C_Write_Fail_And_Keep_State);
-    
+
+    // INA226_Prepare_Meas_Config
+    RUN_TEST(test_INA226_Prepare_Meas_Config_Should_Return_Error_Invalid_Param_On_Invalid_Inputs);
+    RUN_TEST(test_INA226_Prepare_Meas_Config_Should_Keep_Meas_Config_State_On_Invalid_Meas_Cfg);
+    RUN_TEST(test_INA226_Prepare_Meas_Config_Should_Update_Meas_Config_Struct_On_Correct_Inputs);
+
 
     return UNITY_END();
 }
