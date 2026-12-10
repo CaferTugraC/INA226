@@ -1,6 +1,7 @@
 #include "mock_i2c.h"
 #include "test_ina226.h"
 #include <stddef.h>
+#include <stdint.h>
 
 // Host-side mock register storage and I2C state for Unity tests.
 uint16_t mock_ina226_registers[256];
@@ -8,16 +9,21 @@ bool mock_i2c_write_fail = false;
 bool mock_i2c_read_fail = false;
 uint8_t mock_last_dev_addr = 0U;
 
+uint64_t mock_i2c_write_count = 0U;
+uint64_t mock_i2c_read_count = 0U;
+
 // Actual mock I2C write handler invoked via ina226_config_t function pointer.
 uint8_t Mock_I2C_Write_Callback(void *platform_i2c_handle, uint8_t dev_addr, uint8_t reg_addr, const uint8_t *data, uint16_t len) {
     (void)platform_i2c_handle;
     mock_last_dev_addr = dev_addr;
+    mock_i2c_write_count++;
 
     if (mock_i2c_write_fail || data == NULL || len != 2U) {
         return INA226_ERR_I2C;
     }
 
     mock_ina226_registers[reg_addr] = (uint16_t)(((uint16_t)data[0] << 8U) | (uint16_t)data[1]);
+    
     return INA226_OK;
 }
 
@@ -25,6 +31,7 @@ uint8_t Mock_I2C_Write_Callback(void *platform_i2c_handle, uint8_t dev_addr, uin
 uint8_t Mock_I2C_Read_Callback(void *platform_i2c_handle, uint8_t dev_addr, uint8_t reg_addr, uint8_t *data, uint16_t len) {
     (void)platform_i2c_handle;
     mock_last_dev_addr = dev_addr;
+    mock_i2c_read_count++;
 
     if (mock_i2c_read_fail || data == NULL || len != 2U) {
         return INA226_ERR_I2C;
@@ -39,7 +46,7 @@ uint8_t Mock_I2C_Read_Callback(void *platform_i2c_handle, uint8_t dev_addr, uint
     if (reg_addr == INA226_MASK_EN_REG) {
         mock_ina226_registers[reg_addr] &= (uint16_t)~(INA226_MASK_EN_AFF_BIT | INA226_MASK_EN_CVRF_BIT);
     }
-
+    
     return INA226_OK;
 }
 
@@ -74,6 +81,8 @@ void Mock_I2C_Reset(void) {
     mock_i2c_write_fail = false;
     mock_i2c_read_fail = false;
     mock_last_dev_addr = 0U;
+    mock_i2c_read_count = 0U;
+    mock_i2c_write_count = 0U;
 
     for (uint32_t i = 8U; i < 254U; i++) {
         mock_ina226_registers[i] = 0U;

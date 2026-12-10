@@ -215,6 +215,189 @@ void test_INA226_Prepare_Meas_Config_Should_Return_Error_Invalid_Param_On_Invali
 // Tests for INA226_Configure_Measurement
 // =========================================================================
 
+void test_INA226_Configure_Measurement_Should_Change_Handle_Config_Reg_And_Device_Config_Reg_Correctly(void) {
+    ina226_handle_t sensor = {0};
+    ina226_config_t cfg = Make_Mock_Config(0x40U, 10000U);
+
+    // First config sets high bits (all-ones AVG/VBUS_CT); second config clears them to verify proper bit masking.
+    const ina226_meas_config_t meas_configs[] = {
+        INA226_MEAS_CONFIG_INIT(INA226_AVG_1024, INA226_CT_8244_US, INA226_CT_4156_US),
+        INA226_MEAS_CONFIG_INIT(INA226_AVG_1,    INA226_CT_140_US,  INA226_CT_204_US)
+    };
+    const size_t num_configs = sizeof(meas_configs) / sizeof(meas_configs[0]);
+
+    const INA226_Mode_t allowed_modes[] = {
+        INA226_SHUT_DOWN,
+        INA226_SHUT_DOWN_ALT,
+        INA226_CONTINUOUS_SHUNT_VOLTAGE,
+        INA226_CONTINUOUS_BUS_VOLTAGE,
+        INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE
+    };
+    const size_t num_modes = sizeof(allowed_modes) / sizeof(allowed_modes[0]);
+
+    const uint16_t meas_fields_mask = (uint16_t)(INA226_CONFIG_AVG_MASK | INA226_CONFIG_BUS_CT_MASK | INA226_CONFIG_SHUNT_CT_MASK);
+
+    TEST_ASSERT_EQUAL_MESSAGE(
+        INA226_OK,
+        INA226_Init(&sensor, &cfg),
+        "INA226_Init not return INA226_OK");
+
+    for (size_t m = 0U; m < num_modes; m++) {
+        INA226_Mode_t mode = allowed_modes[m];
+
+        // Seed both shadow and mock device register into the allowed operating mode.
+        sensor.configuration_shadow_reg = (uint16_t)((sensor.configuration_shadow_reg & (uint16_t)~INA226_CONFIG_MODE_MASK) |
+                                                     ((uint16_t)mode << INA226_CONFIG_MODE_POS));
+        mock_ina226_registers[INA226_CONFIG_REG] = sensor.configuration_shadow_reg;
+
+        for (size_t c = 0U; c < num_configs; c++) {
+            const ina226_meas_config_t *mc = &meas_configs[c];
+            uint16_t expected_reg = (uint16_t)((sensor.configuration_shadow_reg & (uint16_t)~meas_fields_mask) |
+                                               ((uint16_t)mc->avg_mode << INA226_CONFIG_AVG_POS) |
+                                               ((uint16_t)mc->vbus_ct << INA226_CONFIG_BUS_CT_POS) |
+                                               ((uint16_t)mc->vsh_ct << INA226_CONFIG_SHUNT_CT_POS));
+
+            TEST_ASSERT_EQUAL(INA226_OK, INA226_Configure_Measurement(&sensor, mc));
+            TEST_ASSERT_EQUAL_HEX16(expected_reg, mock_ina226_registers[INA226_CONFIG_REG]);
+            TEST_ASSERT_EQUAL_HEX16(expected_reg, sensor.configuration_shadow_reg);
+        }
+    }
+}
+
+void test_INA226_Configure_Measurement_Should_Use_Only_And_One_I2C_Write_Operation(void) {
+    ina226_handle_t sensor = {0};
+    ina226_config_t cfg = Make_Mock_Config(0x40U, 10000U);
+    ina226_meas_config_t meas_cfg = INA226_MEAS_CONFIG_INIT(INA226_AVG_1024, INA226_CT_140_US, INA226_CT_204_US);
+
+    TEST_ASSERT_EQUAL_MESSAGE(
+        INA226_OK,
+        INA226_Init(&sensor, &cfg),
+        "INA226_Init not return INA226_OK");
+
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Configure_Measurement(&sensor, &meas_cfg));
+    TEST_ASSERT_EQUAL_UINT64(1U, mock_i2c_write_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_read_count);
+}
+
+void test_INA226_Configure_Measurement_Should_Not_Call_I2C_And_Keep_State_On_Invalid_Param_Or_State(void) {
+    ina226_handle_t sensor = {0};
+    ina226_config_t cfg = Make_Mock_Config(0x40U, 10000U);
+    ina226_meas_config_t valid_meas_cfg = INA226_MEAS_CONFIG_INIT(INA226_AVG_1024, INA226_CT_140_US, INA226_CT_204_US);
+    ina226_meas_config_t invalid_meas_cfg = { .avg_mode = 0xFFU, .vbus_ct = INA226_CT_140_US, .vsh_ct = INA226_CT_140_US };
+
+    // 1. Uninitialized handle -> INA226_ERR_INVALID_STATE, 0 I2C, state unchanged.
+    uint16_t expected_shadow = sensor.configuration_shadow_reg;
+    uint16_t expected_config_reg = mock_ina226_registers[INA226_CONFIG_REG];
+
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Configure_Measurement(&sensor, &valid_meas_cfg));
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_read_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_write_count);
+    TEST_ASSERT_EQUAL_HEX16(expected_shadow, sensor.configuration_shadow_reg);
+    TEST_ASSERT_EQUAL_HEX16(expected_config_reg, mock_ina226_registers[INA226_CONFIG_REG]);
+
+    // 2. Initialized handle with non-default state: invalid params -> 0 I2C, state unchanged.
+    TEST_ASSERT_EQUAL_MESSAGE(
+        INA226_OK,
+        INA226_Init(&sensor, &cfg),
+        "INA226_Init not return INA226_OK");
+    
+    TEST_ASSERT_EQUAL_MESSAGE(
+        INA226_OK,
+        INA226_Set_Averaging_Mode(&sensor, INA226_AVG_16),
+        "INA226_Set_Averaging_Mode not return INA226_OK");
+
+    mock_i2c_read_count = 0U;
+    mock_i2c_write_count = 0U;
+    expected_shadow = sensor.configuration_shadow_reg;
+    expected_config_reg = mock_ina226_registers[INA226_CONFIG_REG];
+
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, NULL));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &invalid_meas_cfg));
+    invalid_meas_cfg = (ina226_meas_config_t){ .avg_mode = INA226_AVG_1, .vbus_ct = 0xFFU, .vsh_ct = INA226_CT_140_US };
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &invalid_meas_cfg));
+    invalid_meas_cfg = (ina226_meas_config_t){ .avg_mode = INA226_AVG_1, .vbus_ct = INA226_CT_140_US, .vsh_ct = 0xFFU };
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &invalid_meas_cfg));
+
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_read_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_write_count);
+    TEST_ASSERT_EQUAL_HEX16(expected_shadow, sensor.configuration_shadow_reg);
+    TEST_ASSERT_EQUAL_HEX16(expected_config_reg, mock_ina226_registers[INA226_CONFIG_REG]);
+
+    // 3. Triggered operating mode -> INA226_ERR_INVALID_STATE, 0 I2C, state unchanged.
+    TEST_ASSERT_EQUAL_MESSAGE(
+        INA226_OK,
+        INA226_Trigger_Measurement(&sensor, NULL, INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE),
+        "INA226_Trigger_Measurement not return INA226_OK");
+
+    mock_i2c_read_count = 0U;
+    mock_i2c_write_count = 0U;
+    expected_shadow = sensor.configuration_shadow_reg;
+    expected_config_reg = mock_ina226_registers[INA226_CONFIG_REG];
+
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Configure_Measurement(&sensor, &valid_meas_cfg));
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_read_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, mock_i2c_write_count);
+    TEST_ASSERT_EQUAL_HEX16(expected_shadow, sensor.configuration_shadow_reg);
+    TEST_ASSERT_EQUAL_HEX16(expected_config_reg, mock_ina226_registers[INA226_CONFIG_REG]);
+}
+
+void test_INA226_Configure_Measurement_Should_Return_Err_Invalid_Param_And_Invalid_State_On_Invalid_Inputs_And_States(void) {
+    ina226_handle_t sensor = {0};
+    ina226_config_t cfg = Make_Mock_Config(0x40U, 10000U);
+    ina226_meas_config_t meas_cfg = INA226_MEAS_CONFIG_DEFAULT;
+    const ina226_meas_config_t invalid_meas_cfg = { .avg_mode = 8U, .vbus_ct = INA226_CT_140_US, .vsh_ct = INA226_CT_140_US };
+
+    // Uninitialized handle: valid params -> INVALID_STATE; invalid params -> INVALID_PARAM (error precedence).
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Configure_Measurement(&sensor, &meas_cfg));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, NULL));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &invalid_meas_cfg));
+
+    TEST_ASSERT_EQUAL_MESSAGE(
+        INA226_OK,
+        INA226_Init(&sensor, &cfg),
+        "INA226_Init not return INA226_OK");
+
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(NULL, &meas_cfg));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, NULL));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(NULL, NULL));
+
+    // All triggered modes must return INA226_ERR_INVALID_STATE, while invalid params still take precedence.
+    const INA226_Mode_t triggered_modes[] = {
+        INA226_TRIGGERED_SHUNT_VOLTAGE,
+        INA226_TRIGGERED_BUS_VOLTAGE,
+        INA226_TRIGGERED_BUS_AND_SHUNT_VOLTAGE
+    };
+    const size_t num_triggered = sizeof(triggered_modes) / sizeof(triggered_modes[0]);
+
+    for (size_t i = 0U; i < num_triggered; i++) {
+        TEST_ASSERT_EQUAL(INA226_OK, INA226_Trigger_Measurement(&sensor, NULL, triggered_modes[i]));
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Configure_Measurement(&sensor, &meas_cfg));
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, NULL));
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &invalid_meas_cfg));
+    }
+
+    // Switch back to a valid continuous mode and validate every field independently across [8..255].
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Start_Continuous_Measurement(&sensor, NULL, INA226_CONTINUOUS_BUS_AND_SHUNT_VOLTAGE));
+
+    for (uint16_t i = (uint16_t)INA226_AVG_1024 + 1U; i <= UINT8_MAX; i++) {
+        meas_cfg.avg_mode = (INA226_Avg_Time_t)i;
+        meas_cfg.vbus_ct = INA226_CT_140_US;
+        meas_cfg.vsh_ct = INA226_CT_140_US;
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &meas_cfg));
+    }
+
+    for (uint16_t i = (uint16_t)INA226_CT_8244_US + 1U; i <= UINT8_MAX; i++) {
+        meas_cfg.avg_mode = INA226_AVG_1024;
+        meas_cfg.vbus_ct = (INA226_Conv_Time_t)i;
+        meas_cfg.vsh_ct = INA226_CT_140_US;
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &meas_cfg));
+
+        meas_cfg.avg_mode = INA226_AVG_1024;
+        meas_cfg.vbus_ct = INA226_CT_140_US;
+        meas_cfg.vsh_ct = (INA226_Conv_Time_t)i;
+        TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Configure_Measurement(&sensor, &meas_cfg));
+    }
+}
 
 // =========================================================================
 // Tests for INA226_Power_Down
@@ -622,6 +805,11 @@ int main(void) {
     RUN_TEST(test_INA226_Prepare_Meas_Config_Should_Keep_Meas_Config_State_On_Invalid_Meas_Cfg);
     RUN_TEST(test_INA226_Prepare_Meas_Config_Should_Update_Meas_Config_Struct_On_Correct_Inputs);
 
-
+    // INA226_Configure_Measurement
+    RUN_TEST(test_INA226_Configure_Measurement_Should_Return_Err_Invalid_Param_And_Invalid_State_On_Invalid_Inputs_And_States);
+    RUN_TEST(test_INA226_Configure_Measurement_Should_Change_Handle_Config_Reg_And_Device_Config_Reg_Correctly);
+    RUN_TEST(test_INA226_Configure_Measurement_Should_Use_Only_And_One_I2C_Write_Operation);
+    RUN_TEST(test_INA226_Configure_Measurement_Should_Not_Call_I2C_And_Keep_State_On_Invalid_Param_Or_State);
+    
     return UNITY_END();
 }
