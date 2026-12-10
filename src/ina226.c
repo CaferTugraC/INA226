@@ -309,7 +309,7 @@ INA226_Status_t INA226_Configure_Measurement(ina226_handle_t *sensor, const ina2
         return INA226_ERR_INVALID_STATE;
     }
     
-    reg_val &= (uint16_t)(~INA226_CONFIG_AVG_MASK | ~INA226_CONFIG_BUS_CT_MASK | ~INA226_CONFIG_SHUNT_CT_MASK);
+    reg_val &= (uint16_t)(~INA226_CONFIG_AVG_MASK & ~INA226_CONFIG_BUS_CT_MASK & ~INA226_CONFIG_SHUNT_CT_MASK);
     reg_val |= (uint16_t)(((uint16_t)meas_cfg->avg_mode << INA226_CONFIG_AVG_POS) 
                             | ((uint16_t)meas_cfg->vbus_ct << INA226_CONFIG_BUS_CT_POS)
                             | ((uint16_t)meas_cfg->vsh_ct << INA226_CONFIG_SHUNT_CT_POS));
