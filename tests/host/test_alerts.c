@@ -18,13 +18,14 @@ void tearDown(void) {}
 
 void test_INA226_Set_Alert_Pin_Function_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = 0U };
     INA226_Alert_Func_t alert_func = INA226_ALERT_FUNC_CONVERSION_READY;
 
     // NULL Test
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Pin_Function(NULL, alert_func));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Pin_Function(&sensor_null_cfg, alert_func));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Set_Alert_Pin_Function(&sensor_null_cfg, alert_func));
 
     // Non-Valid alert pin function test
     for (uint32_t i = 0U; i <= 0xFFFFU; i++) {
@@ -61,7 +62,8 @@ void test_INA226_Set_Alert_Pin_Function_Should_Return_Error_On_Invalid_Params(vo
 
 void test_INA226_Set_Alert_Pin_Function_Should_Do_Correct_Bitwise_Operation(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     INA226_Alert_Func_t valid_functions[] = {
         INA226_ALERT_FUNC_SHUNT_VOLTAGE_OVER_LIMIT,
@@ -99,19 +101,21 @@ void test_INA226_Set_Alert_Pin_Function_Should_Do_Correct_Bitwise_Operation(void
 
 void test_INA226_Get_Alert_Pin_Function_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = 0U };
     INA226_Alert_Func_t alert_func = 0U;
 
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Pin_Function(NULL, NULL));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Pin_Function(NULL, &alert_func));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Pin_Function(&sensor, NULL));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Pin_Function(&sensor_null_cfg, &alert_func));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Get_Alert_Pin_Function(&sensor_null_cfg, &alert_func));
 }
 
 void test_INA226_Get_Alert_Pin_Function_Should_Read_Correct_Alert_Function_Option(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     INA226_Alert_Func_t read_alert_func = 0U;
 
     INA226_Alert_Func_t valid_functions[] = {
@@ -158,12 +162,13 @@ void test_INA226_Set_Alert_Limit_Should_Return_Error_On_Invalid_Params(void) {
 
     // NULL handle and NULL cfg.
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Limit(NULL, valid_limit_value));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Limit(&sensor_null_cfg, valid_limit_value));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Set_Alert_Limit(&sensor_null_cfg, valid_limit_value));
 }
 
 void test_INA226_Set_Alert_Limit_Should_Return_Invalid_State_When_No_Limit_Function_Configured(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     mock_ina226_registers[INA226_ALERT_LIM_REG] = 0x1234U;
 
@@ -189,7 +194,8 @@ void test_INA226_Set_Alert_Limit_Should_Return_Invalid_State_When_No_Limit_Funct
 
 void test_INA226_Set_Alert_Limit_Should_Return_Error_Math_Overflow_For_Invalid_Shunt_Limit_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t invalid_limit_value = 0;
 
     // Shunt category limit value tests
@@ -239,7 +245,8 @@ void test_INA226_Set_Alert_Limit_Should_Return_Error_Math_Overflow_For_Invalid_S
 
 void test_INA226_Set_Alert_Limit_Should_Return_Error_Math_Overflow_For_Invalid_Bus_Limit_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t invalid_limit_value = 0;
 
     // Bus category limit value tests
@@ -275,7 +282,8 @@ void test_INA226_Set_Alert_Limit_Should_Return_Error_Math_Overflow_For_Invalid_B
 
 void test_INA226_Set_Alert_Limit_Should_Return_Error_Math_Overflow_For_Invalid_Power_Limit_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t invalid_limit_value = 0;
 
     // 100 mOhm shunt, 100 uA LSB -> CAL = 512 (exact), Power_LSB = 2500 uW.
@@ -315,7 +323,8 @@ void test_INA226_Set_Alert_Limit_Should_Accept_Int32_Max_Power_Limit_For_Large_P
     // 1 mOhm shunt, 2000 uA LSB -> CAL = 2560 (exact), power_lsb = 50000 uW (Q16.16 = 3,276,800,000).
     // INT32_MAX (2,147,483,647 uW) / 50000 uW = 42949.67 -> rounds to 42950 (<= 65535).
     ina226_config_t cfg = Make_Mock_Config(0x40U, 1000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Calibrate(&sensor, 2000U));
 
     INA226_Alert_Func_t power_category_alert_functions[] = {
@@ -346,7 +355,8 @@ void test_INA226_Set_Alert_Limit_Should_Accept_Int32_Max_Power_Limit_For_Large_P
 
 void test_INA226_Set_Alert_Limit_Should_Return_Invalid_Param_For_Negative_Bus_Limit_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     INA226_Alert_Func_t bus_category_alert_functions[] = {
         INA226_ALERT_FUNC_BUS_VOLTAGE_OVER_LIMIT,
@@ -387,7 +397,8 @@ void test_INA226_Set_Alert_Limit_Should_Return_Invalid_Param_For_Negative_Bus_Li
 
 void test_INA226_Set_Alert_Limit_Should_Return_Invalid_Param_For_Negative_Power_Limit_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Calibrate(&sensor, 100U));
 
     INA226_Alert_Func_t power_category_alert_functions[] = {
@@ -428,7 +439,8 @@ void test_INA226_Set_Alert_Limit_Should_Return_Invalid_Param_For_Negative_Power_
 
 void test_INA226_Set_Alert_Limit_Should_Write_Correct_Limit_Value_To_Register_For_Shunt(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     // Shunt
     TEST_ASSERT_EQUAL_MESSAGE(
@@ -497,7 +509,8 @@ void test_INA226_Set_Alert_Limit_Should_Write_Correct_Limit_Value_To_Register_Fo
 
 void test_INA226_Set_Alert_Limit_Should_Write_Correct_Limit_Value_To_Register_For_Bus(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     // Bus
     TEST_ASSERT_EQUAL_MESSAGE(
@@ -558,7 +571,8 @@ void test_INA226_Set_Alert_Limit_Should_Write_Correct_Limit_Value_To_Register_Fo
 
 void test_INA226_Set_Alert_Limit_Should_Write_Correct_Limit_Value_To_Register_For_Power(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     // 100 mOhm shunt, 100 uA LSB -> CAL = 512 (exact), Power_LSB = 2500 uW.
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Calibrate(&sensor, 100U));
@@ -611,7 +625,8 @@ void test_INA226_Set_Alert_Limit_Should_Write_Correct_Limit_Value_To_Register_Fo
 
 void test_INA226_Set_Alert_Limit_Should_Return_I2C_Error_On_Read_Or_Write_Fail(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Set_Alert_Pin_Function(&sensor, INA226_ALERT_FUNC_SHUNT_VOLTAGE_OVER_LIMIT));
     mock_ina226_registers[INA226_ALERT_LIM_REG] = 0x1234U;
@@ -635,19 +650,21 @@ void test_INA226_Set_Alert_Limit_Should_Return_I2C_Error_On_Read_Or_Write_Fail(v
 
 void test_INA226_Get_Alert_Status_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = 0U };
     INA226_Alert_Status_t alert_status = INA226_ALERT_STATUS_NONE;
 
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Status(NULL, NULL));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Status(NULL, &alert_status));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Status(&sensor, NULL));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Get_Alert_Status(&sensor_null_cfg, &alert_status));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Get_Alert_Status(&sensor_null_cfg, &alert_status));
 }
 
 void test_INA226_Get_Alert_Status_Should_Read_Correct_Alert_Status(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     INA226_Alert_Status_t alert_status = INA226_ALERT_STATUS_NONE;
 
     mock_ina226_registers[INA226_MASK_EN_REG] = (uint16_t)(0xFFFFU & INA226_MASK_EN_AFF_BIT);
@@ -685,7 +702,8 @@ void test_INA226_Get_Alert_Status_Should_Read_Correct_Alert_Status(void) {
 
 void test_INA226_Get_Alert_Status_Should_Clear_AFF_And_CVRF_Flags_On_Read(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     INA226_Alert_Status_t alert_status = INA226_ALERT_STATUS_NONE;
 
     uint16_t preserved_bits = (uint16_t)(((uint16_t)INA226_ALERT_FUNC_SHUNT_VOLTAGE_OVER_LIMIT_CVR << INA226_MASK_ENABLE_ALERT_FUNC_POS) |
@@ -711,12 +729,13 @@ void test_INA226_Set_Alert_Latch_Should_Return_Invalid_Param_Error_On_Null_Point
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = 0U };
 
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Latch(NULL, INA226_ALERT_LATCH_ENABLE));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Latch(&sensor_null_cfg, INA226_ALERT_LATCH_ENABLE));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Set_Alert_Latch(&sensor_null_cfg, INA226_ALERT_LATCH_ENABLE));
 }
 
 void test_INA226_Set_Alert_Latch_Should_Return_Invalid_Param_Error_On_Invalid_Options(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Latch(&sensor, 2U));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Set_Alert_Latch(&sensor, 255U));
@@ -724,7 +743,8 @@ void test_INA226_Set_Alert_Latch_Should_Return_Invalid_Param_Error_On_Invalid_Op
 
 void test_INA226_Set_Alert_Latch_Should_Write_Correct_Bit_To_Register(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     // Pre-configure an alert function in bits [15:10] to verify RMW preserves upper bits.
     uint16_t preserved_func_bits = (uint16_t)((uint16_t)INA226_ALERT_FUNC_SHUNT_VOLTAGE_OVER_LIMIT << INA226_MASK_ENABLE_ALERT_FUNC_POS);

@@ -28,7 +28,8 @@ void tearDown(void) {}
 
 void test_INA226_Read_Current_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = Q16_16_FROM_INT(100U) };
     int32_t current_val = 0;
 
@@ -41,13 +42,14 @@ void test_INA226_Read_Current_Should_Return_Error_On_Invalid_Params(void) {
     // Both parameters are NULL.
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Current(NULL, NULL));
 
-    // Config pointer inside handle is NULL.
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Current(&sensor_null_cfg, &current_val));
+    // Uninitialized handle.
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Read_Current(&sensor_null_cfg, &current_val));
 }
 
 void test_INA226_Read_Current_Should_Return_Zero_When_Uncalibrated(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t current_val = 12345;
 
     mock_ina226_registers[INA226_CURRENT_REG] = 0U;
@@ -65,7 +67,8 @@ void test_INA226_Read_Current_Should_Handle_Large_Q16_16_Values_Without_Overflow
     // With Q16.16 uint32_t current_lsb_q16_16_uA (< 65536 uA/LSB), full-scale signed 16-bit
     // register readings fit within int32_t without overflowing.
     ina226_config_t cfg = Make_Mock_Config(0x40U, 1000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     sensor.current_lsb_q16_16_uA = Q16_16_FROM_INT(65535U);
     int32_t current_val = 0;
 
@@ -95,7 +98,8 @@ void test_INA226_Read_Current_Should_Handle_Large_Q16_16_Values_Without_Overflow
 
 void test_INA226_Read_Current_Should_Calculate_Correct_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 10000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t current_val = 0;
 
     // 10 mOhm shunt, 500 uA LSB -> CAL = 5.12e9 / (500 * 10000) = 1024 (exact).
@@ -134,7 +138,8 @@ void test_INA226_Read_Current_Should_Apply_Fractional_Q16_16_LSB(void) {
     // CAL_exact = 51.2 -> CAL = 51.
     // Actual Current_LSB = 5.12e9 / (51 * 100000) = 1003.9215686... uA.
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t current_val = 0;
 
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Calibrate(&sensor, 1000U));
@@ -167,7 +172,8 @@ void test_INA226_Read_Current_Should_Apply_Fractional_Q16_16_LSB(void) {
 
 void test_INA226_Read_Power_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = Q16_16_FROM_INT(100U) };
     uint32_t power_val = 0U;
 
@@ -182,8 +188,8 @@ void test_INA226_Read_Power_Should_Return_Error_On_Invalid_Params(void) {
     // Both parameters are NULL.
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Power(NULL, NULL));
 
-    // Config pointer inside handle is NULL.
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Power(&sensor_null_cfg, &power_val));
+    // Uninitialized handle.
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Read_Power(&sensor_null_cfg, &power_val));
 
     // Valid input.
     mock_ina226_registers[INA226_POWER_REG] = 0x0000U;
@@ -192,7 +198,8 @@ void test_INA226_Read_Power_Should_Return_Error_On_Invalid_Params(void) {
 
 void test_INA226_Read_Power_Should_Return_Zero_When_Uncalibrated(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     uint32_t power_val = 12345U;
 
     mock_ina226_registers[INA226_POWER_REG] = 0U;
@@ -208,7 +215,8 @@ void test_INA226_Read_Power_Should_Return_Zero_When_Uncalibrated(void) {
 void test_INA226_Read_Power_Should_Handle_Large_Q16_16_Values_Without_Overflow(void) {
     // Power [uW] = power_reg * 25 * current_lsb_uA; output is uint32_t (max 4,294,967,295 uW).
     ina226_config_t cfg = Make_Mock_Config(0x40U, 1000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     uint32_t power_val = 0U;
 
     // 1. Max 16-bit register (0xFFFF) with largest integer Current_LSB that fits in uint32_t uW:
@@ -239,7 +247,8 @@ void test_INA226_Read_Power_Should_Handle_Large_Q16_16_Values_Without_Overflow(v
 
 void test_INA226_Read_Power_Should_Calculate_Correct_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 10000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     uint32_t power_val = 0U;
 
     // 10 mOhm shunt, 500 uA LSB -> CAL = 1024 (exact), power_lsb = 12500 uW (Q16.16).
@@ -268,7 +277,8 @@ void test_INA226_Read_Power_Should_Apply_Fractional_Q16_16_LSB(void) {
     // Rshunt = 0.1 Ohm (100000 uOhm), requested current_lsb = 1000 uA.
     // CAL = 51 -> Actual Current_LSB = 1003.9215686 uA -> Actual Power_LSB = 25098.0392157 uW.
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     uint32_t power_val = 0U;
 
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Calibrate(&sensor, 1000U));
@@ -285,19 +295,21 @@ void test_INA226_Read_Power_Should_Apply_Fractional_Q16_16_LSB(void) {
 
 void test_INA226_Read_Shunt_Voltage_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = 0U };
     int32_t sh_voltage = 0;
 
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Shunt_Voltage(NULL, NULL));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Shunt_Voltage(NULL, &sh_voltage));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Shunt_Voltage(&sensor, NULL));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Shunt_Voltage(&sensor_null_cfg, &sh_voltage));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Read_Shunt_Voltage(&sensor_null_cfg, &sh_voltage));
 }
 
 void test_INA226_Read_Shunt_Voltage_Should_Calculate_Correct_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     int32_t sh_voltage = 12345;
 
     // Zero count: 0 * 2.5 uV = 0 uV.
@@ -356,19 +368,21 @@ void test_INA226_Read_Shunt_Voltage_Should_Calculate_Correct_Values(void) {
 
 void test_INA226_Read_Bus_Voltage_Should_Return_Error_On_Invalid_Params(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     ina226_handle_t sensor_null_cfg = { .cfg = NULL, .current_lsb_q16_16_uA = 0U };
     uint32_t bus_voltage = 0U;
 
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Bus_Voltage(NULL, NULL));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Bus_Voltage(NULL, &bus_voltage));
     TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Bus_Voltage(&sensor, NULL));
-    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_PARAM, INA226_Read_Bus_Voltage(&sensor_null_cfg, &bus_voltage));
+    TEST_ASSERT_EQUAL(INA226_ERR_INVALID_STATE, INA226_Read_Bus_Voltage(&sensor_null_cfg, &bus_voltage));
 }
 
 void test_INA226_Read_Bus_Voltage_Should_Calculate_Correct_Values(void) {
     ina226_config_t cfg = Make_Mock_Config(0x40U, 100000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
     uint32_t bus_voltage = 0U;
 
     mock_ina226_registers[INA226_BUS_VOLTAGE_REG] = 100U;
@@ -399,7 +413,8 @@ void test_INA226_Read_Bus_Voltage_Should_Calculate_Correct_Values(void) {
 void test_INA226_Datasheet_Table1_Example_End_To_End(void) {
     // Load = 10 A, Rshunt = 2 mOhm (2000 uOhm), Current_LSB = 1 mA (1000 uA), Vbus = 11.98 V.
     ina226_config_t cfg = Make_Mock_Config(0x45U, 2000U);
-    ina226_handle_t sensor = Make_Mock_Handle(&cfg);
+    ina226_handle_t sensor = {0};
+    TEST_ASSERT_EQUAL(INA226_OK, INA226_Init(&sensor, &cfg));
 
     TEST_ASSERT_EQUAL(INA226_OK, INA226_Calibrate(&sensor, 1000U));
     TEST_ASSERT_EQUAL_HEX8(0x45U, mock_last_dev_addr);
