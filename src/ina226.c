@@ -271,7 +271,7 @@ INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, con
 
     // if meas_cfg != NULL modify measurement config bits with meas_cfg->* parameter
     if (meas_cfg != NULL) {
-        reg_val &= (uint16_t)(~INA226_CONFIG_AVG_MASK | ~INA226_CONFIG_BUS_CT_MASK | ~INA226_CONFIG_SHUNT_CT_MASK);
+        reg_val &= (uint16_t)(~INA226_CONFIG_AVG_MASK & ~INA226_CONFIG_BUS_CT_MASK & ~INA226_CONFIG_SHUNT_CT_MASK);
         reg_val |= (uint16_t)(((uint16_t)meas_cfg->avg_mode << INA226_CONFIG_AVG_POS) 
                                | ((uint16_t)meas_cfg->vbus_ct << INA226_CONFIG_BUS_CT_POS)
                                | ((uint16_t)meas_cfg->vsh_ct << INA226_CONFIG_SHUNT_CT_POS));
@@ -725,7 +725,7 @@ INA226_Status_t INA226_Trigger_Measurement(ina226_handle_t *sensor, const ina226
     reg_val |= (uint16_t)((uint16_t)trigger_mode << INA226_CONFIG_MODE_POS);
 
     if (meas_cfg != NULL) {
-        reg_val &= (uint16_t)(~INA226_CONFIG_AVG_MASK | ~INA226_CONFIG_BUS_CT_MASK | ~INA226_CONFIG_SHUNT_CT_MASK);
+        reg_val &= (uint16_t)(~INA226_CONFIG_AVG_MASK & ~INA226_CONFIG_BUS_CT_MASK & ~INA226_CONFIG_SHUNT_CT_MASK);
         reg_val |= (uint16_t)(((uint16_t)meas_cfg->avg_mode << INA226_CONFIG_AVG_POS) 
                                | ((uint16_t)meas_cfg->vbus_ct << INA226_CONFIG_BUS_CT_POS)
                                | ((uint16_t)meas_cfg->vsh_ct << INA226_CONFIG_SHUNT_CT_POS));
