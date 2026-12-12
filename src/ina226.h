@@ -204,7 +204,6 @@ typedef struct {
     INA226_Conv_Time_t vsh_ct;  /**< Shunt voltage conversion time option (INA226_CT_140_US .. INA226_CT_8244_US). */
 } ina226_meas_config_t;
 
-// TODO Bunlar buradan daha uygun bir yere taşınabilir.
 /**
  * @brief Static initializer macro for an ina226_meas_config_t structure.
  *

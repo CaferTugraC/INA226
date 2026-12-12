@@ -262,7 +262,7 @@ INA226_Status_t INA226_Start_Continuous_Measurement(ina226_handle_t *sensor, con
         return INA226_ERR_INVALID_STATE;
     }
 
-    // read sensor->configuration_shadow_reg to local varibale
+    // read sensor->configuration_shadow_reg to local variable
     uint16_t reg_val = sensor->configuration_shadow_reg;
 
     // modify the mode bits with mode parameter
@@ -329,7 +329,7 @@ INA226_Status_t INA226_Set_Shunt_Voltage_Conversion_Time(ina226_handle_t *sensor
         return INA226_ERR_INVALID_PARAM;
     }
 
-    // Set with Read Modify Write.
+    // Update field via configuration shadow register (single I2C write, no read).
     return set_config_option(sensor, conv_time, INA226_CONFIG_SHUNT_CT_MASK, INA226_CONFIG_SHUNT_CT_POS);
 }
 
@@ -338,7 +338,7 @@ INA226_Status_t INA226_Set_Bus_Voltage_Conversion_Time(ina226_handle_t *sensor, 
         return INA226_ERR_INVALID_PARAM;
     }
 
-    // Set with Read Modify Write.
+    // Update field via configuration shadow register (single I2C write, no read).
     return set_config_option(sensor, conv_time, INA226_CONFIG_BUS_CT_MASK, INA226_CONFIG_BUS_CT_POS);
 }
 
@@ -347,7 +347,7 @@ INA226_Status_t INA226_Set_Averaging_Mode(ina226_handle_t *sensor, INA226_Avg_Ti
         return INA226_ERR_INVALID_PARAM;
     }
     
-    // Set with Read Modify Write.
+    // Update field via configuration shadow register (single I2C write, no read).
     return set_config_option(sensor, avg_time, INA226_CONFIG_AVG_MASK, INA226_CONFIG_AVG_POS);
 }
 
