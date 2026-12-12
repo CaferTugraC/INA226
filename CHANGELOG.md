@@ -10,24 +10,31 @@ While the major version is `0`, a minor release may contain breaking changes; th
 
 ### Added
 - `ina226_config_t` structure for immutable per-device hardware and transport settings (`i2c_addr`, `r_shunt_uOhm`, `platform_i2c_handle`, `i2c_read`, and `i2c_write`), enabling `const`/flash storage and multiple INA226 devices on independent I²C buses.
+- `ina226_meas_config_t` measurement configuration profile structure, compile-time initializer macros (`INA226_MEAS_CONFIG_INIT`, `INA226_MEAS_CONFIG_DEFAULT`), and runtime validator/builder `INA226_Prepare_Meas_Config`.
+- Handle lifecycle and intent-explicit measurement/power control APIs: `INA226_Init`, `INA226_Power_Down`, `INA226_Start_Continuous_Measurement`, `INA226_Trigger_Measurement`, and `INA226_Configure_Measurement`.
 
 ### Changed
-- **BREAKING (API / ABI):** Redesigned `ina226_handle_t` to hold a `const ina226_config_t *cfg` pointer and a driver-managed `current_lsb_q16_16_uA` field (unsigned Q16.16 fixed-point µA), replacing `ina226_i2c_addr`, `shunt_resistor_uOhm`, and `current_lsb_uA`.
+- **BREAKING (API / ABI):** Redesigned `ina226_handle_t` to hold a `const ina226_config_t *cfg` pointer and driver-managed `current_lsb_q16_16_uA` (unsigned Q16.16 fixed-point µA) and `configuration_shadow_reg` (16-bit shadow copy of the Configuration Register `0x00`) fields, replacing `ina226_i2c_addr`, `shunt_resistor_uOhm`, and `current_lsb_uA`.
+- **BREAKING (API / behaviour):** All handle-taking public functions now require prior initialization via `INA226_Init(sensor, cfg)` (software-only, 0 I²C transactions, upfront validation of `cfg`, callbacks, and non-zero `r_shunt_uOhm`) and return `INA226_ERR_INVALID_STATE` on uninitialized handles. Callers no longer assign handle fields directly.
 - **BREAKING (API):** Replaced the global `INA226_Platform_I2C_Read` and `INA226_Platform_I2C_Write` link-time hooks with per-device `i2c_read` and `i2c_write` function pointers and an opaque `platform_i2c_handle` in `ina226_config_t`.
+- **BREAKING (API):** `INA226_Set_Averaging_Mode`, `INA226_Set_Bus_Voltage_Conversion_Time`, and `INA226_Set_Shunt_Voltage_Conversion_Time` now take a mutable `ina226_handle_t *` and update the Configuration Register via `configuration_shadow_reg` (0 I²C reads, 1 I²C write) instead of read-modify-write. Their triggered-mode behavior is documented via `@note` in `ina226.h`.
 - **BREAKING (API):** `INA226_Calibrate` now takes a mutable `ina226_handle_t *` and a `uint32_t current_lsb` parameter in µA. It back-calculates the effective `Current_LSB` from the rounded 15-bit `CAL` register in Q16.16 fixed-point to remove calibration rounding error from current, power, and power-alert scaling, and returns `INA226_ERR_MATH_OVERFLOW` if the effective LSB reaches 65 536 µA (`CAL * r_shunt_uOhm <= 78 125`).
-- **BREAKING (API):** `INA226_Reset` now takes a mutable `ina226_handle_t *` and clears `current_lsb_q16_16_uA` to `0` on I²C success while preserving `cfg`.
+- **BREAKING (API):** `INA226_Reset` now takes a mutable `ina226_handle_t *` and resets `current_lsb_q16_16_uA` to `0` and `configuration_shadow_reg` to `0x4127` on I²C success while preserving `cfg`.
 - **BREAKING (behaviour):** `INA226_Set_Alert_Limit` now returns `INA226_ERR_INVALID_STATE` when a power alert is configured on an uncalibrated handle (`current_lsb_q16_16_uA == 0`).
 - **BREAKING (behaviour):** `INA226_Calibrate` now returns `INA226_ERR_INVALID_PARAM` when the calculated CAL value is above 32 767. Bit 15 of the Calibration Register is not part of the calibration value, so CAL values from 32 768 to 65 535 used to write bit 15 and set a different calibration than the one the driver computed. Choose a larger `current_lsb` or a larger shunt so that CAL fits in 15 bits ([#74]).
 - Power LSB (`25 * Current_LSB`) is now derived dynamically in 64-bit arithmetic from `current_lsb_q16_16_uA` instead of being stored separately, allowing calibration with effective `Current_LSB` values up to `< 65 536 µA`.
 - Eliminated 64-bit division libcalls (`__aeabi_uldivmod` / `__aeabi_ldivmod`) from `INA226_Calibrate` and `INA226_Set_Alert_Limit` using 32-bit remainder-carrying division and bounded shift-subtract loops.
+- Standardized upfront error precedence across public APIs (`INA226_ERR_INVALID_PARAM` → `INA226_ERR_INVALID_STATE` → `INA226_ERR_I2C`) and organized `ina226.h` prototypes into Doxygen `@defgroup` sections.
 
 ### Fixed
+- Prevented unintended single-shot conversions when reconfiguring measurement settings in triggered mode via `INA226_Configure_Measurement` (rejects triggered modes with `INA226_ERR_INVALID_STATE`) and atomic configuration-with-trigger in `INA226_Trigger_Measurement` ([#60]).
 - `ina226.h` can now be included from C++. Its declarations are wrapped in `extern "C"` guards ([#75]).
 - `INA226_Set_Alert_Limit` no longer divides by zero for a power alert on an uncalibrated handle (originally returned `INA226_ERR_INVALID_PARAM` in [#72]; updated to `INA226_ERR_INVALID_STATE` with the calibration redesign).
 - `INA226_Set_Alert_Limit` no longer overflows `int32_t` for a bus voltage limit close to `INT32_MAX` ([#73], [#80]) or for extreme shunt voltage limits (`INT32_MIN` / `INT32_MAX`), returning `INA226_ERR_MATH_OVERFLOW` before scaling.
 - Read-modify-write paths now validate `cfg->i2c_write != NULL` before reading registers, avoiding spurious I²C reads when the write callback is missing.
 
 ### Removed
+- **BREAKING (API):** `INA226_Set_Operating_Mode` from `ina226.h` (replaced by `INA226_Start_Continuous_Measurement`, `INA226_Trigger_Measurement`, and `INA226_Power_Down`).
 - Global `INA226_Platform_I2C_Read` and `INA226_Platform_I2C_Write` declarations from `ina226.h` (replaced by `ina226_config_t` callbacks).
 
 
@@ -94,6 +101,7 @@ First versioned state of the driver.
 [#41]: https://github.com/CaferTugraC/INA226/pull/41
 [#43]: https://github.com/CaferTugraC/INA226/pull/43
 [#44]: https://github.com/CaferTugraC/INA226/pull/44
+[#60]: https://github.com/CaferTugraC/INA226/issues/60
 [#72]: https://github.com/CaferTugraC/INA226/pull/72
 [#73]: https://github.com/CaferTugraC/INA226/pull/73
 [#74]: https://github.com/CaferTugraC/INA226/pull/74
