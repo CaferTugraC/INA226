@@ -71,12 +71,11 @@ During early development on this branch (`d6bd72b`, `fa284ea`, `6103f14`), a sta
 - **Modest Flash and handle RAM growth:** The shadow register field, new profile APIs, and uniform initialization checks increase handle RAM and driver object size slightly (quantified below).
 
 ### Memory, I²C Traffic, and API/ABI Impact
-*(Measurements below compare the `dev` base commit `0397056` against branch commit `82e2d99` using `arm-none-eabi-gcc 14.2.1` with `-Os -ffreestanding`.)*
+*(Measurements below compare the `dev` base commit `0397056` against branch commit `59392b9` using `cmake --preset cm3` with `arm-none-eabi-gcc 14.2.1`, `-Os -g -ffreestanding -ffunction-sections -fdata-sections`.)*
 
-- **RAM (`0397056` → `82e2d99`):** Adding `uint16_t configuration_shadow_reg` grows `ina226_handle_t` by **+2 B** on 8-bit targets (AVR: `6 B → 8 B`) and **+4 B** on 32-bit targets due to 4-byte alignment padding (ARM Cortex-M: `8 B → 12 B`). `ina226_meas_config_t` is **3 B** and uses **0 B RAM** when declared `const` in Flash (`.rodata`). Global/static RAM (`.data` / `.bss`) remains **0 B**.
-- **Flash and stack (`0397056` → `82e2d99`, `arm-none-eabi-gcc 14.2.1 -Os`, freestanding):**
-  - Driver object `.text` size: `1428 B → 1956 B` (**+528 B**) on ARM Cortex-M3; `1748 B → 2328 B` (**+580 B**) on ARM Cortex-M0. Unused functions (e.g., legacy `INA226_Set_*` when using only profile APIs) can be dead-stripped by the linker via `--gc-sections`.
-  - Maximum single-function stack frame is unchanged (**32 B** on Cortex-M3, **64 B** on Cortex-M0), and the libcall profile is preserved (**0** libcalls on Cortex-M3; **0** 64-bit division libcalls on Cortex-M0).
+- **RAM (`0397056` → `59392b9`):** Adding `uint16_t configuration_shadow_reg` grows `ina226_handle_t` by **+4 B** on 32-bit targets such as ARM Cortex-M3 due to 4-byte alignment padding (`8 B → 12 B`; 2 B field + 2 B tail padding). `ina226_meas_config_t` is **3 B** and uses **0 B RAM** when declared `const` in Flash (`.rodata`). Global/static RAM (`.data` / `.bss`) remains **0 B**.
+- **Flash (`0397056` → `59392b9`, `cmake --preset cm3`):**
+  - `libina226.a` `.text` size on ARM Cortex-M3: `1448 B → 1970 B` (**+522 B**), `.data = 0 B`, `.bss = 0 B`, with **0** external libcalls. Unused functions (e.g., legacy `INA226_Set_*` when using only profile APIs) can be dead-stripped by the linker via `-ffunction-sections` + `--gc-sections`.
 - **I²C traffic:** `INA226_Init()` performs **0** I²C operations; `INA226_Start_Continuous_Measurement()`, `INA226_Trigger_Measurement()`, `INA226_Configure_Measurement()`, `INA226_Power_Down()`, `INA226_Reset()`, and legacy `INA226_Set_*` each perform deterministic **0 reads / 1 write** on the success path.
 - **Breaking API / ABI changes (`v0.4.0`):**
   - **ABI:** `ina226_handle_t` gains `uint16_t configuration_shadow_reg`; dependent code must be recompiled.
